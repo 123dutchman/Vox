@@ -14,3 +14,4 @@ TestResults/
 # Local files
 *.log
 .env
+release/

@@ -4,6 +4,12 @@ Praat of typ tegen je pc; Vox gebruikt Gemini Live om te luisteren en te antwoor
 
 **Stand:** fase 0–6 zijn gebouwd en getest met een echte API-key: spraak- en tekstlus, overlay, computerbediening, het scherm zien, klikken, invullen en tekenen via UI Automation, snel uitvoeren van taken in meerdere stappen, en een Computer Use-subagent voor lastige taken op de achtergrond.
 
+## Installeren
+
+Download `Vox-<versie>-setup.exe` bij [Releases](https://github.com/123dutchman/Vox/releases) en start het. De installer heeft geen beheerdersrechten nodig: Vox komt in je eigen gebruikersmap (`%LOCALAPPDATA%\Programs\Vox`), met een snelkoppeling in het Startmenu en desgewenst op het bureaublad. Windows 10 (19041) of nieuwer, 64-bit; .NET hoeft niet apart geïnstalleerd te worden.
+
+Zelf de installer bouwen: zie de opdrachten bovenaan `installer/Vox.iss` (Inno Setup 6).
+
 ## Starten
 
 Vereist: Windows 10/11 x64 en de .NET 10 SDK.
