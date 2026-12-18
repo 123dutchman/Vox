@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Anthropic" Version="13.22.0" />
+    <PackageReference Include="System.Data.OleDb" Version="11.0.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vox.Gemini\Vox.Gemini.csproj" />
+    <ProjectReference Include="..\Vox.Audio\Vox.Audio.csproj" />
+    <ProjectReference Include="..\Vox.Automation\Vox.Automation.csproj" />
+    <ProjectReference Include="..\Vox.Vision\Vox.Vision.csproj" />
+  </ItemGroup>
+</Project>

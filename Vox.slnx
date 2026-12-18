@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Vox.App/Vox.App.csproj" />
+    <Project Path="src/Vox.Audio/Vox.Audio.csproj" />
+    <Project Path="src/Vox.Automation/Vox.Automation.csproj" />
+    <Project Path="src/Vox.Core/Vox.Core.csproj" />
+    <Project Path="src/Vox.Gemini/Vox.Gemini.csproj" />
+    <Project Path="src/Vox.Vision/Vox.Vision.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Vox.Tests/Vox.Tests.csproj" />
+  </Folder>
+</Solution>

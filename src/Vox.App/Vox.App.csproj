@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>Vox</AssemblyName>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <RootNamespace>Vox.App</RootNamespace>
+    <ApplicationIcon>Vox.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vox.Core\Vox.Core.csproj" />
+  </ItemGroup>
+</Project>

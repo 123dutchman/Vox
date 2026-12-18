@@ -1,0 +1,242 @@
+<Window x:Class="Vox.App.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Vox — instellingen"
+        Width="620" Height="760" MinWidth="520" MinHeight="500"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI Variable Text, Segoe UI">
+    <Window.Resources>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,14,0,4" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,4,0,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Opacity" Value="0.7" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Section" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,24,0,0" />
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+    </Window.Resources>
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Padding="20,12">
+            <DockPanel LastChildFill="False">
+                <Button x:Name="TestButton" Content="Verbinding testen" DockPanel.Dock="Left" Padding="14,6" />
+                <TextBlock x:Name="TestResult" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="12,0,0,0"
+                           TextWrapping="Wrap" MaxWidth="250" FontSize="12" />
+                <Button x:Name="SaveButton" Content="Opslaan" DockPanel.Dock="Right" Padding="18,6" IsDefault="True"
+                        Margin="8,0,0,0" />
+                <Button x:Name="CancelButton" Content="Annuleren" DockPanel.Dock="Right" Padding="14,6" IsCancel="True" />
+            </DockPanel>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="24,8,24,24">
+                <TextBlock x:Name="Intro" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"
+                           Text="Welkom bij Vox! Vul je Gemini API-key in om te beginnen. Je maakt er gratis een aan op aistudio.google.com (Get API key)." />
+
+                <TextBlock Style="{StaticResource Section}" Text="AI" />
+                <TextBlock Style="{StaticResource Label}" Text="Invoer: spraak en tekst, met een schermbeeld" />
+                <ComboBox x:Name="InputProviderBox">
+                    <ComboBoxItem Content="Gemini Live — snelst, praat terug (aanbevolen)" Tag="Gemini" />
+                    <ComboBoxItem Content="ChatGPT — via je ChatGPT-abonnement, trager" Tag="ChatGpt" />
+                    <ComboBoxItem Content="Claude — alleen typen (abonnement of API-sleutel)" Tag="Claude" />
+                </ComboBox>
+                <TextBlock Style="{StaticResource Label}" Text="Besturing: muis en toetsenbord" />
+                <ComboBox x:Name="ControlProviderBox">
+                    <ComboBoxItem Content="Gemini" Tag="Gemini" />
+                    <ComboBoxItem Content="ChatGPT — via je ChatGPT-abonnement" Tag="ChatGpt" />
+                    <ComboBoxItem Content="Claude — via je abonnement of een API-sleutel" Tag="Claude" />
+                </ComboBox>
+                <TextBlock x:Name="ProviderHint" Style="{StaticResource Hint}" />
+                <CheckBox x:Name="WebSearchBox" Margin="0,8,0,0" Content="Opzoeken op internet als Vox niet weet hoe iets werkt" />
+                <TextBlock Margin="24,2,0,0" TextWrapping="Wrap" Opacity="0.6" FontSize="12" Text="Bijvoorbeeld een sneltoets of waar een instelling zit in een programma. Alleen de zoekvraag gaat naar Google (Gemini), OpenAI (ChatGPT) of Anthropic (Claude), geen schermbeeld." />
+                <StackPanel x:Name="ChatGptPanel" Margin="0,8,0,0">
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="ChatGptLoginButton" Content="Inloggen met ChatGPT" Padding="12,4" />
+                        <TextBlock x:Name="ChatGptStatus" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="360" FontSize="12" />
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="ChatGPT-model" />
+                    <ComboBox x:Name="ChatGptModelBox">
+                        <ComboBoxItem Content="Standaard van je account" Tag="" />
+                    </ComboBox>
+                    <TextBlock Style="{StaticResource Hint}" Text="Vox gebruikt de Codex-CLI van OpenAI met jouw ChatGPT-login. Gebruik telt mee voor je abonnement; er is geen API-key nodig." />
+                </StackPanel>
+                <StackPanel x:Name="ClaudePanel" Margin="0,8,0,0">
+                    <TextBlock Style="{StaticResource Label}" Text="Claude gebruiken via" />
+                    <ComboBox x:Name="ClaudeAccessBox">
+                        <ComboBoxItem Content="Mijn Claude-abonnement (Claude-CLI, alleen voor eigen gebruik)" Tag="Subscription" />
+                        <ComboBoxItem Content="Een Anthropic API-sleutel (betalen per token)" Tag="ApiKey" />
+                    </ComboBox>
+                    <TextBlock x:Name="ClaudeAccessHint" Style="{StaticResource Hint}" />
+                    <StackPanel x:Name="ClaudeAccountPanel">
+                        <TextBlock Style="{StaticResource Label}" Text="Claude-account (organisatie en abonnement)" />
+                        <ComboBox x:Name="ClaudeAccountBox" />
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <Button x:Name="ClaudeAddAccountButton" Content="Account toevoegen" Padding="12,4" />
+                            <Button x:Name="ClaudeLoginButton" Content="Opnieuw inloggen" Padding="12,4" Margin="8,0,0,0" />
+                            <Button x:Name="ClaudeRemoveAccountButton" Content="Verwijderen" Padding="12,4" Margin="8,0,0,0" />
+                        </StackPanel>
+                        <TextBlock x:Name="ClaudeAccountHint" Style="{StaticResource Hint}"
+                                   Text="Met 'Account toevoegen' log je in met een andere organisatie of een ander abonnement; kies de organisatie op de inlogpagina in je browser. Elk account heeft een eigen login in Vox. De standaardlogin is die van de Claude-CLI zelf; die verandert Vox niet." />
+                    </StackPanel>
+                    <StackPanel x:Name="ClaudeKeyPanel">
+                        <TextBlock Style="{StaticResource Label}" Text="Claude API-sleutel" />
+                        <PasswordBox x:Name="ClaudeKeyBox" />
+                        <TextBlock x:Name="ClaudeKeyHint" Style="{StaticResource Hint}" />
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="Claude-model" />
+                    <ComboBox x:Name="ClaudeModelBox" />
+                    <TextBlock x:Name="ClaudePriceHint" Style="{StaticResource Hint}" Text="Claude rekent per token af via je Anthropic-account, los van een Claude-abonnement. Een sleutel maak je op platform.claude.com (API keys); daar koop je ook tegoed. Prijzen per miljoen tokens invoer / uitvoer; herhaalde invoer uit de cache kost een tiende." />
+                </StackPanel>
+
+                <TextBlock Style="{StaticResource Section}" Text="Gemini" />
+                <TextBlock Style="{StaticResource Label}" Text="API-key" />
+                <PasswordBox x:Name="ApiKeyBox" />
+                <TextBlock x:Name="ApiKeyHint" Style="{StaticResource Hint}"
+                           Text="Wordt versleuteld opgeslagen voor jouw Windows-account (DPAPI). Laat leeg om de huidige key te houden." />
+
+                <TextBlock Style="{StaticResource Label}" Text="Live-model" />
+                <ComboBox x:Name="ModelBox" IsEditable="True">
+                    <ComboBoxItem Content="gemini-live-1" />
+                    <ComboBoxItem Content="gemini-4-live" />
+                    <ComboBoxItem Content="gemini-3.8-live" />
+                </ComboBox>
+                <TextBlock Style="{StaticResource Hint}" Text="Modelnamen veranderen geregeld. Gebruik 'Verbinding testen' om te controleren of het model werkt." />
+
+                <TextBlock Style="{StaticResource Label}" Text="Stem" />
+                <ComboBox x:Name="VoiceBox" IsEditable="True">
+                    <ComboBoxItem Content="" />
+                    <ComboBoxItem Content="Puck" />
+                    <ComboBoxItem Content="Charon" />
+                    <ComboBoxItem Content="Kore" />
+                    <ComboBoxItem Content="Fenrir" />
+                    <ComboBoxItem Content="Aoede" />
+                    <ComboBoxItem Content="Leda" />
+                    <ComboBoxItem Content="Orus" />
+                    <ComboBoxItem Content="Zephyr" />
+                </ComboBox>
+                <TextBlock Style="{StaticResource Hint}" Text="Leeg = standaardstem van het model." />
+
+                <TextBlock Style="{StaticResource Section}" Text="Computerbediening" />
+                <CheckBox x:Name="OnlyRequestsBox" Margin="0,12,0,0" Content="Alleen reageren op opdrachten voor Vox (niet op gesprekken met anderen)" />
+                <CheckBox x:Name="ComputerControlBox" Margin="0,12,0,0" Content="Vox mag de computer bedienen (klikken en typen)" />
+                <CheckBox x:Name="AllowCommandsBox" Margin="0,8,0,0" Content="Snelle commando's: programma's, websites en vensters direct openen" />
+                <TextBlock Margin="24,2,0,0" TextWrapping="Wrap" Opacity="0.6" FontSize="12" Text="Uit: Vox werkt alleen met de muis en het toetsenbord, zoals jij (bijv. via Start of de adresbalk). Dat is iets trager." />
+                <TextBlock Style="{StaticResource Label}" Text="Model voor lastige taken op de achtergrond (Computer Use)" />
+                <ComboBox x:Name="ComputerUseModelBox">
+                    <ComboBoxItem Content="Gemini 3.8 Flash — goede balans (aanbevolen)" Tag="gemini-3.8-flash" />
+                    <ComboBoxItem Content="Gemini 3.5 Flash-Lite — snelst (~2 s per stap)" Tag="gemini-3.5-flash-lite" />
+                    <ComboBoxItem Content="Gemini 4 Hydrogen — krachtiger, trager" Tag="gemini-4-hydrogen" />
+                </ComboBox>
+                <TextBlock Style="{StaticResource Hint}" Text="Uit = Vox praat alleen. Noodstop: Ctrl+Alt+Esc of de rode knop." />
+
+                <TextBlock Style="{StaticResource Section}" Text="Geheugen" />
+                <CheckBox x:Name="MemoryBox" Margin="0,12,0,0" Content="Vox onthoudt wat er open staat en wat het leert (waar knoppen, bestanden en programma's zitten)" />
+                <TextBlock Margin="24,2,0,0" TextWrapping="Wrap" Opacity="0.6" FontSize="12" Text="Het geheugen blijft op deze pc. Het AI-model krijgt alleen wat het voor een opdracht opvraagt, plus een korte regel als je een programma opent waarover Vox iets weet. Vox onthoudt nooit wachtwoorden of andere geheimen. Bestanden zoekt Vox via Windows Zoeken." />
+                <StackPanel Orientation="Horizontal" Margin="24,8,0,0">
+                    <Button x:Name="MemoryShowButton" Content="Geheugen bekijken" Padding="12,4" />
+                    <Button x:Name="MemoryClearButton" Content="Geheugen wissen" Padding="12,4" Margin="8,0,0,0" />
+                    <TextBlock x:Name="MemoryStatus" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="12" />
+                </StackPanel>
+
+                <TextBlock Style="{StaticResource Section}" Text="Scherm" />
+                <TextBlock Style="{StaticResource Label}" Text="Scherm delen met Gemini" />
+                <ComboBox x:Name="ScreenSharingBox">
+                    <ComboBoxItem Content="Bij opdrachten — bij elke opdracht en na elke actie (aanbevolen)" Tag="OnCommand" />
+                    <ComboBoxItem Content="Doorlopend — ook tussendoor, elke seconde als er iets verandert" Tag="Continuous" />
+                    <ComboBoxItem Content="Uit — Vox ziet het scherm niet" Tag="Off" />
+                </ComboBox>
+                <TextBlock Style="{StaticResource Hint}" Text="Schermbeelden gaan naar Google (Gemini API). De Vox-balk staat er zelf niet op." />
+                <TextBlock Style="{StaticResource Label}" Text="Beeldgrootte" />
+                <ComboBox x:Name="VisionSizeBox">
+                    <ComboBoxItem Content="1280 px — snelst, kleine tekst slecht leesbaar" Tag="1280" />
+                    <ComboBoxItem Content="1600 px" Tag="1600" />
+                    <ComboBoxItem Content="1920 px — leest normale tekst, ook op brede schermen (aanbevolen)" Tag="1920" />
+                    <ComboBoxItem Content="2560 px — scherpst, meer tokens" Tag="2560" />
+                </ComboBox>
+                <TextBlock Style="{StaticResource Label}" Text="Beeldresolutie voor het model" />
+                <ComboBox x:Name="MediaResolutionBox">
+                    <ComboBoxItem Content="Middel (aanbevolen)" Tag="MEDIA_RESOLUTION_MEDIUM" />
+                    <ComboBoxItem Content="Hoog — meer detail, meer tokens" Tag="MEDIA_RESOLUTION_HIGH" />
+                    <ComboBoxItem Content="Laag — minste tokens, tekst vaak onleesbaar" Tag="MEDIA_RESOLUTION_LOW" />
+                    <ComboBoxItem Content="Standaard van het model" Tag="" />
+                </ComboBox>
+                <CheckBox x:Name="PrimaryMonitorBox" Margin="0,12,0,0" Content="Altijd het hoofdscherm delen (anders: het scherm met het actieve venster)" />
+
+                <TextBlock Style="{StaticResource Section}" Text="Luisteren en antwoorden" />
+                <TextBlock Style="{StaticResource Label}" Text="Luistermodus" />
+                <ComboBox x:Name="ListenModeBox">
+                    <ComboBoxItem Content="Aan — handsfree, starten en stoppen met een klik" Tag="On" />
+                    <ComboBoxItem Content="Push-to-talk — ingedrukt houden om te praten" Tag="PushToTalk" />
+                    <ComboBoxItem Content="Uit — microfoon dicht, alleen typen" Tag="Off" />
+                </ComboBox>
+
+                <TextBlock Style="{StaticResource Label}" Text="Antwoordmodus" />
+                <ComboBox x:Name="ResponseModeBox">
+                    <ComboBoxItem Content="Spraak en tekst" Tag="SpeechAndText" />
+                    <ComboBoxItem Content="Alleen tekst (stil)" Tag="TextOnly" />
+                    <ComboBoxItem Content="Alleen spraak" Tag="SpeechOnly" />
+                </ComboBox>
+
+                <TextBlock Style="{StaticResource Label}" Text="Einde van je zin na (ms stilte)" />
+                <DockPanel>
+                    <TextBlock x:Name="SilenceValue" DockPanel.Dock="Right" Width="50" TextAlignment="Right" VerticalAlignment="Center" />
+                    <Slider x:Name="SilenceSlider" Minimum="200" Maximum="1500" TickFrequency="50" IsSnapToTickEnabled="True" />
+                </DockPanel>
+                <TextBlock Style="{StaticResource Hint}" Text="Korter = sneller antwoord, maar Vox kan je eerder onderbreken als je even pauzeert. Bij push-to-talk speelt dit geen rol." />
+
+                <TextBlock Style="{StaticResource Section}" Text="Audio" />
+                <CheckBox x:Name="AecBox" Margin="0,12,0,0" Content="Echo-onderdrukking (aanbevolen, ook met koptelefoon)" />
+                <CheckBox x:Name="MuteWhileSpeakingBox" Margin="0,8,0,0" Content="Microfoon dempen terwijl Vox spreekt" />
+                <TextBlock Style="{StaticResource Hint}" Text="Alleen nodig als Vox zichzelf via je speakers hoort en onderbreekt. Je kunt Vox dan niet meer met je stem onderbreken (typen kan nog wel)." />
+                <CheckBox x:Name="KeepMicOpenBox" Margin="0,12,0,0" Content="Push-to-talk: microfoon tussendoor open houden" />
+                <TextBlock Style="{StaticResource Hint}" Text="Aan = je eerste woord valt nooit weg. Uit = de microfoon gaat alleen open terwijl je de toets indrukt. Kies uit als je een Bluetooth-koptelefoon gebruikt: die schakelt bij een open microfoon over op gesprekskwaliteit, waardoor muziek slechter klinkt." />
+                <TextBlock x:Name="DeviceInfo" Style="{StaticResource Hint}" Margin="0,10,0,0" />
+
+                <TextBlock Style="{StaticResource Section}" Text="Sneltoetsen" />
+                <TextBlock Style="{StaticResource Label}" Text="Invoerveld openen" />
+                <TextBox x:Name="HotkeyInputBox" />
+                <TextBlock Style="{StaticResource Label}" Text="Luisteren (aan/uit, of ingedrukt houden bij push-to-talk)" />
+                <TextBox x:Name="HotkeyListenBox" />
+                <TextBlock Style="{StaticResource Label}" Text="Noodstop" />
+                <TextBox x:Name="HotkeyStopBox" />
+                <CheckBox x:Name="StopOnMouseBox" Margin="0,10,0,0" Content="Stoppen als ik de muis duidelijk beweeg terwijl Vox bezig is" />
+                <TextBlock Style="{StaticResource Hint}" Text="Een klein tikje tegen de muis telt niet; een duidelijke beweging (een flink stuk in een halve seconde) stopt de taak. Luisteren blijft aan." />
+                <TextBlock Style="{StaticResource Hint}" Text="Bijvoorbeeld Ctrl+Space, Ctrl+Alt+Space, Ctrl+Shift+F9. Let op: deze toetsen werken dan niet meer in andere programma's." />
+
+                <TextBlock Style="{StaticResource Section}" Text="Overlay" />
+                <TextBlock Style="{StaticResource Label}" Text="Positie" />
+                <ComboBox x:Name="PositionBox">
+                    <ComboBoxItem Content="Boven, midden" Tag="TopCenter" />
+                    <ComboBoxItem Content="Boven, links" Tag="TopLeft" />
+                    <ComboBoxItem Content="Boven, rechts" Tag="TopRight" />
+                </ComboBox>
+                <CheckBox x:Name="AutoCollapseBox" Margin="0,12,0,0" Content="Inklappen tot een klein pilletje als ik Vox niet gebruik" />
+                <CheckBox x:Name="DebugMessagesBox" Margin="0,8,0,0" Content="Debugberichten tonen (uitgevoerde acties en reactietijden)" />
+                <TextBlock Margin="24,2,0,0" TextWrapping="Wrap" Opacity="0.6" FontSize="12" Text="Uit: je ziet alleen je opdracht, het antwoord, fouten en bevestigingsvragen. Wat Vox doet, staat dan alleen in het log." />
+
+                <TextBlock Style="{StaticResource Section}" Text="Geavanceerd" />
+                <TextBlock Style="{StaticResource Label}" Text="Systeeminstructie" />
+                <TextBox x:Name="SystemPromptBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="110" MaxHeight="220"
+                         VerticalScrollBarVisibility="Auto" />
+                <Button x:Name="ResetPromptButton" Content="Standaard herstellen" HorizontalAlignment="Left" Margin="0,6,0,0" Padding="10,4" />
+                <TextBlock Style="{StaticResource Label}" Text="Tekst versturen als" />
+                <ComboBox x:Name="TextMethodBox">
+                    <ComboBoxItem Content="realtimeInput.text (aanbevolen)" Tag="realtime" />
+                    <ComboBoxItem Content="clientContent (alternatief)" Tag="clientContent" />
+                </ComboBox>
+                <TextBlock Style="{StaticResource Label}" Text="Tool-gedrag" />
+                <ComboBox x:Name="ToolBehaviorBox">
+                    <ComboBoxItem Content="BLOCKING — model wacht op elke actie (aanbevolen)" Tag="BLOCKING" />
+                    <ComboBoxItem Content="NON_BLOCKING — model praat door tijdens acties" Tag="NON_BLOCKING" />
+                    <ComboBoxItem Content="Standaard van het model" Tag="" />
+                </ComboBox>
+                <CheckBox x:Name="VerboseLogBox" Margin="0,12,0,0" Content="Uitgebreide protocol-log (voor foutzoeken)" />
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

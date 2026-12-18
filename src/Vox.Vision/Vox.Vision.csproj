@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <!-- System.Drawing comes with the Windows Desktop framework. Do not add the System.Drawing.Common
+         NuGet package: a newer major version replaces framework assemblies and breaks the WPF clipboard. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+  </ItemGroup>
+</Project>
