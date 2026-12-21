@@ -111,6 +111,11 @@ public sealed class VoxSettings
     /// <summary>Let the model start apps, switch windows and type (phase 2 tools).</summary>
     public bool EnableComputerControl { get; set; } = true;
     /// <summary>
+    /// Before sending, saving, deleting, buying or paying, Vox shows a popup: Enter confirms, Esc cancels (with Gemini
+    /// also "ja"/"nee"). Holds for every model, also the background tasks.
+    /// </summary>
+    public bool ConfirmImportantActions { get; set; } = true;
+    /// <summary>
     /// "Snelle commando's": start programs, open web addresses, switch windows and seek videos directly. Off: Vox only clicks
     /// (with the real mouse) and types, like the user would.
     /// </summary>

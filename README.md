@@ -70,6 +70,28 @@ Acties staan in de overlay (▸ bezig, ✓ gelukt, ✗ mislukt) en in de geschie
 
 **Let op:** Windows weigert invoer naar programma's die als administrator draaien, tenzij Vox zelf ook als administrator draait.
 
+### Bevestigen bij belangrijke acties
+
+Voordat Vox iets verstuurt, opslaat, verwijdert, koopt of betaalt, verschijnt er midden op het scherm een popup met wat Vox wil doen (bijvoorbeeld *klikken op ‘Verzenden’ in Outlook*).
+
+| Antwoord | Hoe |
+|---|---|
+| Bevestigen | **Enter** (waar je ook bent; de toets gaat niet naar het programma eronder), of de knop *Bevestigen* |
+| Annuleren | **Esc**, of de knop *Annuleren* |
+| Met Gemini | Zeg ook gewoon **"ja"** of **"nee"** ("doe maar", "laat maar") |
+
+- Dit geldt voor alle modellen (Gemini, ChatGPT, Claude) en ook voor taken op de achtergrond. Vox controleert het zelf vlak voor de klik of toets, dus een model kan er niet omheen.
+- Wat telt als belangrijk:
+  - knoppen, links en menu-items met namen als *Verzenden*, *Send*, *Opslaan*, *Verwijderen*, *Prullenbak leegmaken*, *Kopen*, *Betalen* of *Bestelling plaatsen*;
+  - de sneltoetsen Ctrl+S, Ctrl+Enter (in mail, webmail en chats), Alt+S en Ctrl+D (in Outlook);
+  - Delete op een bestand of mail;
+  - Enter in een chat (WhatsApp, Teams, Slack, Discord, Telegram, ook in de browser) of in een *Opslaan als*-venster.
+- Bij typen of invullen met Enter typt Vox eerst de tekst en vraagt dan pas. Je ziet dus wat er verstuurd wordt.
+- Na een "ja" vraagt Vox 15 seconden niet opnieuw voor dezelfde soort actie. Zo hoef je de "Weet je zeker...?" van het programma zelf niet nog eens te bevestigen.
+- Geen antwoord binnen 2 minuten, de noodstop of Esc: de stap gebeurt niet, en het model krijgt te horen dat jij het geweigerd hebt.
+- De popup staat niet op schermbeelden en pakt de focus niet af.
+- Uit te zetten in de instellingen (sectie *Computerbediening*).
+
 ## Scherm delen (fase 3)
 
 Met de oog-knop in de balk kies je hoe Vox je scherm ziet:
@@ -109,7 +131,7 @@ Open menu's en keuzelijsten worden meegenomen.
 
 **Lastige taken op de achtergrond (fase 6):** voor taken in apps of webapps waar Vox niets kan aanklikken (zoals een canvas of een afwijkende webapp), of als je erom vraagt ("doe dit als achtergrondtaak: …"), zet Vox een apart Gemini-model aan het werk. Dat model bedient de pc stap voor stap op basis van schermbeelden. Het duurt een paar seconden per stap, maar het werkt overal en leest kleine tekst nauwkeurig.
 - Je kunt intussen gewoon met Vox praten; de voortgang zie je in de balk.
-- Bij versturen, kopen of verwijderen vraagt Vox eerst toestemming, met Toestaan/Weigeren in de balk of gewoon met "ja"/"nee".
+- Bij versturen, opslaan, kopen of verwijderen vraagt Vox eerst toestemming met de bevestigingspopup (Enter/Esc, of "ja"/"nee" met Gemini). Staat die uit, dan met Toestaan/Weigeren in de balk.
 - "Stop" of de noodstop breekt de taak af.
 - Het model is te kiezen in de instellingen. Scherm delen moet aan staan.
 

@@ -48,6 +48,9 @@ public sealed class UiElement
     }
 }
 
+/// <summary>What a click or a key would act on: the control type and name of an element.</summary>
+public readonly record struct UiTarget(int ControlType, string Name);
+
 /// <summary>A tab in a browser window's tab strip.</summary>
 public sealed record BrowserTab(WindowInfo Window, string Title, int Index, bool Active, UiElement Element);
 
@@ -545,6 +548,48 @@ public sealed class UiAutomation
     }
 
     public Rectangle? CurrentBounds(UiElement e) => e.Element is { } el ? CurrentRect(el) : null;
+
+    // ------------------------------------------------------------------ what is under a point / has the focus
+
+    /// <summary>
+    /// The element under a screen point, as far as a click is concerned: the nearest button, link or menu item it
+    /// belongs to (the label of a button, not its icon). Null when nothing is known (canvas, game, timeout).
+    /// </summary>
+    public Task<UiTarget?> ElementAtAsync(Point p, CancellationToken ct = default) => Task.Run(() =>
+    {
+        try { return Clickable(_uia.ElementFromPoint(new tagPOINT { x = p.X, y = p.Y })); }
+        catch { return null; }
+    }, ct);
+
+    /// <summary>The element with the keyboard focus (type and name), or null.</summary>
+    public Task<UiTarget?> FocusedAsync(CancellationToken ct = default) => Task.Run(() =>
+    {
+        try
+        {
+            var el = _uia.GetFocusedElement();
+            return el is null ? null : (UiTarget?)new UiTarget(el.CurrentControlType, Trim(Clean(el.CurrentName), 70));
+        }
+        catch { return null; }
+    }, ct);
+
+    private const int WindowType = 50032, PaneType = 50033;
+
+    private UiTarget? Clickable(IUIAutomationElement? el)
+    {
+        UiTarget? first = null;
+        var walker = _uia.ControlViewWalker;
+        for (int depth = 0; el is not null && depth < 5; depth++)
+        {
+            int type = el.CurrentControlType;
+            string name = Trim(Clean(el.CurrentName), 70);
+            first ??= new UiTarget(type, name);
+            if (type is Button or SplitButton or MenuItem or Hyperlink or ListItem or TreeItem or DataItem or TabItem or CheckBox or RadioButton)
+                return new UiTarget(type, name.Length > 0 ? name : first.Value.Name);
+            if (type is Document or WindowType or PaneType) break; // left the control: the page or window itself
+            el = walker.GetParentElement(el);
+        }
+        return first;
+    }
 
     // ------------------------------------------------------------------ helpers
 

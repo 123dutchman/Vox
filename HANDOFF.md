@@ -198,6 +198,21 @@ Het "brein" is in te stellen, apart voor invoer en besturing:
     - Instelling `StopOnMouseMove` (standaard aan, bij de sneltoetsen naast Noodstop). `MouseWatcher` (Vox.App) is een low-level muishook op een eigen thread; geïnjecteerde invoer (die van Vox zelf) telt niet, maar volgt wel de cursorpositie. `MouseTakeover` (Vox.Core) beslist: ≥160 px pad (×schaal) binnen 600 ms en ≥4 events = duidelijk; een tikje of langzaam wegdrijven telt niet.
     - Alleen actief terwijl Vox werkt (`VoxSession.IsWorkingOnScreen`: tool bezig, model tussen twee stappen, of achtergrondtaak), niet bij een openstaande bevestigingsvraag. `StopForMouse` stopt taak, spraak en achtergrondtaak, maar laat luisteren aan (anders dan de noodstop).
     - Getest: unittests van de detector (260 slagen). Niet getest met een echte muis (kan alleen met fysieke invoer).
+23. **Update 20-12-2026 (branch `feature/bevestiging-popup`, nog niet gepubliceerd): bevestigingspopup bij belangrijke acties**
+    - Instelling `ConfirmImportantActions` (standaard aan, sectie Computerbediening). Voor versturen, opslaan, verwijderen, kopen en betalen verschijnt een popup (`Vox.App/ConfirmWindow`): Enter = ja, Esc = nee, of de knoppen; met Gemini-invoer ook "ja"/"nee". Geldt voor alle modellen en de achtergrondtaken.
+    - **Herkenning** (`src/Vox.Core/Tools/ConfirmGate.cs`, puur en getest): vlak voor de echte klik of toets, op basis van wat Vox zeker weet:
+      - knopnaam bij `click_element` (alleen knop/link/menu-item, geen mappen of rijen);
+      - het element onder het punt bij `click_at` en bij Gemini Computer Use (`UiAutomation.ElementAtAsync`, loopt omhoog naar de knop);
+      - toetsen: Ctrl+S, Ctrl+Enter (mail/browser/chat, niet Word), Alt+S en Ctrl+D (Outlook), Delete op een lijstitem of in Verkenner/Outlook;
+      - Enter (`press_key`, `type_text`/`set_text` met `press_enter`, een `\n`) in een chat (app of chatsite in de browser), op een gefocuste knop, of in een *Opslaan als*-venster (`UiAutomation.FocusedAsync`).
+    - **Typen en invullen met Enter:** eerst typen, dan vragen, dan pas Enter. Een nee geeft een mislukte stap ("geweigerd … doe het niet opnieuw"), dus de rest van de reeks wordt overgeslagen.
+    - **Na een ja** gaat dezelfde soort actie 15 s zonder popup (de "Weet je zeker?" van het programma). Een `BEVESTIGING:`/`require_confirmation` van een achtergrondtaak gaat nu ook via de popup (`ComputerUseTools.RunAsync`), en geeft daarna 60 s vrij voor één stap.
+    - **Tijdslimiet:** `ToolExecutor` zet een `ToolBudget` (AsyncLocal), zodat de time-out van de tool stilstaat zolang de popup open is. Geen antwoord in 2 min = nee.
+    - **Gemini annuleert een lopende call** zodra de gebruiker praat ("ja"). Een call die dan in de popup wacht, wordt niet afgebroken (`Job.Confirming` → `Detached`). Het antwoord van de gebruiker beslist, en het resultaat gaat als bericht naar het model (`VoxSession.ReportDetachedAsync`).
+    - **Spraak:** `ConfirmBroker.Heard` leest de transcriptie van Gemini (stukjes samen, max. 6 woorden). Een nee-woord wint. De eerste 500 ms na openen tellen niet.
+    - **Toetsen:** de popup neemt de focus niet over. Een low-level hook is alleen actief zolang de popup open is, slikt echte Enter/Esc (ook de key-up) en negeert geïnjecteerde toetsen en combinaties met Ctrl/Alt/Win. Ctrl+Alt+Esc blijft dus de noodstop.
+    - **Guides:** met de popup aan vervangt `ConfirmGate.Adjust` de regels "vraag eerst bevestiging…" door "Vox vraagt het in de popup".
+    - **Getest:** bouwt zonder fouten; alle 311 tests slagen, waarvan 51 nieuw in `tests/Vox.Tests/ConfirmTests.cs`. **Nog niet getest:** met echte programma's en met echte spraak via Gemini ("ja"/"nee" terwijl de popup openstaat). Ook niet getest met echte apps en met echte spraak via Gemini.
 
 ## Wat getest is en wat niet
 - **Photoshop:** "open photoshop en teken een huisje met een boom er naast" (Gemini, commando's uit), met een synthetische achtergrond:

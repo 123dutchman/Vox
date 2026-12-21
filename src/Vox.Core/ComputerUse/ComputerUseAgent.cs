@@ -135,6 +135,11 @@ public sealed class ComputerUseAgent : IComputerUseAgent
             JsonObject result;
             try { result = await ExecuteAsync(a, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { throw; }
+            catch (ConfirmDeniedException denied)
+            {
+                // The user said no in the popup: the task ends here, the model must not look for another way.
+                return Result(ComputerUseOutcome.Stopped, "De taak is gestopt. " + denied.Message);
+            }
             catch (Exception ex) { result = new JsonObject { ["error"] = ex.Message }; }
             if (acknowledged) result["safety_acknowledgement"] = true;
             results.Add((a, result));
@@ -159,6 +164,7 @@ public sealed class ComputerUseAgent : IComputerUseAgent
                 var p = P();
                 var button = a.Name switch { "right_click" => MouseButton.Right, "middle_click" => MouseButton.Middle, _ => MouseButton.Left };
                 int clicks = a.Name switch { "double_click" => 2, "triple_click" => 3, _ => 1 };
+                if (button == MouseButton.Left) await ConfirmOrThrowAsync(ConfirmGate.CheckPointAsync(p, ct)).ConfigureAwait(false);
                 await WithOwnWindowsClickThrough(p, () => MouseInput.ClickAsync(p, button, clicks, ct)).ConfigureAwait(false);
                 break;
             }
@@ -189,8 +195,14 @@ public sealed class ComputerUseAgent : IComputerUseAgent
             {
                 if (await ComputerTools.PrepareInputAsync(_ensureUserFocus, ct).ConfigureAwait(false) is { } fail) return Error(fail.Message);
                 if (WindowManager.FocusIsPasswordField()) return Error("Het actieve veld is een wachtwoordveld; Vox typt geen wachtwoorden. Stop en laat de gebruiker dit zelf doen.");
-                await KeyboardInput.TypeTextAsync(ToolRegistry.Str(args, "text"), ct).ConfigureAwait(false);
-                if (ToolRegistry.Bool(args, "press_enter")) KeyboardInput.PressKey(KeyParser.VK_RETURN);
+                var text = ToolRegistry.Str(args, "text");
+                if (text.Contains('\n')) await ConfirmOrThrowAsync(ConfirmGate.CheckEnterAsync(ct)).ConfigureAwait(false);
+                await KeyboardInput.TypeTextAsync(text, ct).ConfigureAwait(false);
+                if (ToolRegistry.Bool(args, "press_enter"))
+                {
+                    if (!text.Contains('\n')) await ConfirmOrThrowAsync(ConfirmGate.CheckEnterAsync(ct)).ConfigureAwait(false);
+                    KeyboardInput.PressKey(KeyParser.VK_RETURN);
+                }
                 break;
             }
             case "press_key" or "hotkey":
@@ -199,6 +211,7 @@ public sealed class ComputerUseAgent : IComputerUseAgent
                 string combo = a.Name == "hotkey" ? ComboFromList(args["keys"]) : NormalizeCombo(ToolRegistry.Str(args, "key"));
                 var parsed = KeyParser.ParseCombo(combo, out var error);
                 if (parsed is null) return Error(error ?? "Onbekende toets.");
+                await ConfirmOrThrowAsync(ConfirmGate.CheckKeysAsync(parsed, ct)).ConfigureAwait(false);
                 KeyboardInput.PressCombo(parsed);
                 break;
             }
@@ -220,6 +233,14 @@ public sealed class ComputerUseAgent : IComputerUseAgent
     }
 
     private static JsonObject Error(string message) => new() { ["error"] = message };
+
+    private sealed class ConfirmDeniedException(string message) : Exception(message);
+
+    /// <summary>Waits for the confirmation popup (if the step is important); a no ends the task.</summary>
+    private static async Task ConfirmOrThrowAsync(Task<ToolResult?> check)
+    {
+        if (await check.ConfigureAwait(false) is { } denied) throw new ConfirmDeniedException(denied.Message);
+    }
 
     /// <summary>The Vox overlay floats on top: let a click on that spot reach the app underneath.</summary>
     private static async Task WithOwnWindowsClickThrough(Point p, Func<Task> click)

@@ -211,7 +211,13 @@ public static class ComputerTools
                         ? ToolResult.Success($"'{open.Title}' was al open: Vox heeft dat venster naar voren gehaald in plaats van het opnieuw te starten. Het staat nu vooraan; wait_for is niet nodig.")
                         : ToolResult.Fail($"'{open.Title}' is al open, maar Windows liet Vox het venster niet naar voren halen. Klik op het pictogram in de taakbalk (kijk eerst met look_at_screen); start het programma niet opnieuw.");
                 }
+                // A line break is Enter: in a chat each one sends. Ask before typing anything.
+                if (!inSearch && text.Contains('\n') && await ConfirmGate.CheckEnterAsync(ct).ConfigureAwait(false) is { } deniedBreak) return deniedBreak;
                 await KeyboardInput.TypeTextAsync(text, ct).ConfigureAwait(false);
+                if (Bool(a, "press_enter") && !inSearch && !text.Contains('\n')
+                    && await ConfirmGate.CheckEnterAsync(ct).ConfigureAwait(false) is { } denied)
+                    // Typed but not sent: the user sees the text and decides.
+                    return ToolResult.Fail("De tekst is getypt, maar Enter is niet ingedrukt. " + denied.Message);
                 if (Bool(a, "press_enter"))
                 {
                     // Windows search needs a moment to show the best match; Enter right after typing opens nothing (or a web search).
@@ -250,6 +256,7 @@ public static class ComputerTools
                 {
                     var check = await PrepareInputAsync(ensureUserFocus, ct).ConfigureAwait(false);
                     if (check is not null) return check;
+                    if (await ConfirmGate.CheckKeysAsync(new KeyCombo(shift ? new[] { KeyParser.VK_SHIFT } : Array.Empty<int>(), vk), ct).ConfigureAwait(false) is { } denied) return denied;
                 }
                 if (shift) for (int i = 0; i < times; i++) KeyboardInput.PressCombo(new KeyCombo([KeyParser.VK_SHIFT], vk));
                 else KeyboardInput.PressKey(vk, times);
@@ -283,6 +290,7 @@ public static class ComputerTools
                 {
                     var check = await PrepareInputAsync(ensureUserFocus, ct).ConfigureAwait(false);
                     if (check is not null) return check;
+                    if (await ConfirmGate.CheckKeysAsync(combo, ct).ConfigureAwait(false) is { } denied) return denied;
                 }
                 else
                 {

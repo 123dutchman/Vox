@@ -14,6 +14,7 @@ public partial class App : System.Windows.Application
     private string _apiKey = "";
     private VoxSession? _session;
     private OverlayWindow? _overlay;
+    private ConfirmWindow? _confirmWindow;
     private TrayIcon? _tray;
     private GlobalHotkeys? _hotkeys;
     private MouseWatcher? _mouseWatcher;
@@ -64,6 +65,10 @@ public partial class App : System.Windows.Application
         _overlay = new OverlayWindow(_session, _settings, SaveSettings, OpenSettings, Quit);
         _overlay.Show();
         _session.RestoreUserFocus = () => Dispatcher.InvokeAsync(() => _overlay.RestoreUserFocus()).Task;
+        var confirmSession = _session;
+        _confirmWindow = new ConfirmWindow(yes => confirmSession.AnswerConfirmation(yes));
+        SetWindowIcon(_confirmWindow);
+        _session.ConfirmationPrompt += p => Dispatcher.BeginInvoke(() => _confirmWindow?.ShowPrompt(p));
         Vox.Automation.WindowManager.OwnWindowsClickThrough = on => Dispatcher.Invoke(() => _overlay.SetClickThrough(on));
 
         _tray = new TrayIcon(
@@ -174,6 +179,7 @@ public partial class App : System.Windows.Application
         _hotkeys?.Dispose();
         _mouseWatcher?.Dispose();
         _tray?.Dispose();
+        _confirmWindow?.Close();
         _overlay?.Close();
         if (_session is not null)
         {
