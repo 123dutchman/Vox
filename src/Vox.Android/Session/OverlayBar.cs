@@ -6,6 +6,7 @@ using Android.Runtime;
 using Android.Text;
 using Android.Views;
 using Android.Views.InputMethods;
+using Vox.Android.Audio;
 using Vox.Shared;
 
 namespace Vox.Android.Session;
@@ -26,6 +27,7 @@ public sealed class OverlayBar
     private WindowManagerLayoutParams _lp = null!;
     private LinearLayout _root = null!;
     private TextView _line = null!, _answer = null!, _confirmText = null!;
+    private Button _mic = null!;
     private LinearLayout _panel = null!, _confirmRow = null!;
     private EditText _input = null!;
     private string _turnText = "";
@@ -53,6 +55,9 @@ public sealed class OverlayBar
         _session.AssistantText += OnAssistantText;
         _session.TurnComplete += OnTurnComplete;
         _session.ConfirmChanged += OnConfirm;
+        _session.ListeningChanged += OnListening;
+        _session.UserSpeech += OnUserSpeech;
+        OnListening(_session.Listening, null);
         SetLine("Vox staat klaar. Tik hier om te typen.");
     });
 
@@ -63,9 +68,23 @@ public sealed class OverlayBar
         _session.AssistantText -= OnAssistantText;
         _session.TurnComplete -= OnTurnComplete;
         _session.ConfirmChanged -= OnConfirm;
+        _session.ListeningChanged -= OnListening;
+        _session.UserSpeech -= OnUserSpeech;
         _wm.RemoveView(_root);
         _shown = false;
+        _open = false;
     });
+
+    /// <summary>
+    /// The ✕: stops what Vox is doing, stops listening and hides the bar. The accessibility service stays on;
+    /// "Vox-balk tonen" in the app brings the bar back.
+    /// </summary>
+    public void Close()
+    {
+        _session.Stop();
+        if (_session.Listening) VoxListenService.Stop(_ctx);
+        Hide();
+    }
 
     private void Build()
     {
@@ -88,9 +107,15 @@ public sealed class OverlayBar
         _line.SetSingleLine(true);
         _line.SetTextColor(Color.White);
         row.AddView(_line, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
+        _mic = SmallButton("🎤 Uit", Color.Rgb(0x42, 0x42, 0x42));
+        _mic.Click += (_, _) => ToggleListening();
+        row.AddView(_mic, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, _barHeight - 8) { RightMargin = 8 });
         var stop = SmallButton("■ Stop", Color.Rgb(0xC6, 0x28, 0x28));
         stop.Click += (_, _) => _session.Stop();
-        row.AddView(stop, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, _barHeight - 8));
+        row.AddView(stop, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, _barHeight - 8) { RightMargin = 8 });
+        var close = SmallButton("✕", Color.Rgb(0x42, 0x42, 0x42));
+        close.Click += (_, _) => Close();
+        row.AddView(close, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, _barHeight - 8));
         row.Click += (_, _) => SetOpen(!_open);
         _root.AddView(row);
 
@@ -178,6 +203,37 @@ public sealed class OverlayBar
     }
 
     private void SetLine(string text) => _line.Text = text;
+
+    private void ToggleListening()
+    {
+        if (_session.Listening) { VoxListenService.Stop(_ctx); return; }
+        if (_ctx.CheckSelfPermission(global::Android.Manifest.Permission.RecordAudio) != global::Android.Content.PM.Permission.Granted)
+        {
+            SetLine("Geef Vox eerst toegang tot de microfoon: open de Vox-app en tik op Luisteren.");
+            return;
+        }
+        try { VoxListenService.Start(_ctx); }
+        catch (Exception ex) { SetLine("Luisteren kon niet starten: " + ex.Message); }
+    }
+
+    private void OnListening(bool on, string? problem) => _ui.Post(() =>
+    {
+        _mic.Text = on ? "🎤 Aan" : "🎤 Uit";
+        _mic.Background = new ColorDrawable(on ? Color.Rgb(0x1E, 0x88, 0xE5) : Color.Rgb(0x42, 0x42, 0x42));
+        if (problem is not null) SetLine(problem);
+    });
+
+    private string _heard = "";
+    private long _heardAt;
+
+    private void OnUserSpeech(string piece) => _ui.Post(() =>
+    {
+        // A new utterance after a pause starts a new line.
+        if (System.Environment.TickCount64 - _heardAt > 2000) { _heard = ""; _turnText = ""; }
+        _heardAt = System.Environment.TickCount64;
+        _heard += piece;
+        SetLine("Jij: " + _heard.Trim());
+    });
 
     private void OnStatus(string status) => _ui.Post(() => { if (_turnText.Length == 0 || !status.StartsWith("klaar", StringComparison.Ordinal)) SetLine(status); });
 

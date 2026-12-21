@@ -3,6 +3,11 @@
   <application android:allowBackup="false" android:icon="@mipmap/appicon" android:label="@string/app_name" android:roundIcon="@mipmap/appicon_round" android:supportsRtl="true">
   </application>
   <uses-permission android:name="android.permission.INTERNET" />
+  <!-- Fase 4: luisteren in een voorgrondservice van het type microfoon -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <!-- open_app: de apps met een startpictogram zien (pakketzichtbaarheid sinds Android 11) -->
   <queries>
     <intent>

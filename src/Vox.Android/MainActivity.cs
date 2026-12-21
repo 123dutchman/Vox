@@ -35,6 +35,8 @@ public class MainActivity : Activity
         column.AddView(_key);
         column.AddView(Action("Sleutel opslaan", SaveKey));
         column.AddView(Action("Vox-balk tonen", StartVox));
+        column.AddView(Action("Vox-balk verbergen", HideVox));
+        column.AddView(Action("Luisteren aan/uit", ToggleListening));
         var test = new Switch(this) { Text = "Testmodus: Vox ziet en bedient alleen het testscherm en de rekenmachine", Checked = AndroidSession.Current.TestMode, TextSize = 15 };
         test.SetPadding(0, 24, 0, 24);
         test.CheckedChange += (_, e) => AndroidSession.Current.TestMode = e.IsChecked;
@@ -68,12 +70,37 @@ public class MainActivity : Activity
         Toast.MakeText(this, "Sleutel opgeslagen.", ToastLength.Short)!.Show();
     }
 
+    private void ToggleListening()
+    {
+        if (AndroidSession.Current.Listening) { Vox.Android.Audio.VoxListenService.Stop(this); _result.Text = "Luisteren staat uit."; return; }
+        var needed = new List<string> { global::Android.Manifest.Permission.RecordAudio };
+        if (OperatingSystem.IsAndroidVersionAtLeast(33)) needed.Add(global::Android.Manifest.Permission.PostNotifications);
+        var missing = needed.Where(p => CheckSelfPermission(p) != global::Android.Content.PM.Permission.Granted).ToArray();
+        if (missing.Length > 0) { RequestPermissions(missing, 1); return; }
+        Vox.Android.Audio.VoxListenService.Start(this);
+        _result.Text = "Vox luistert. Zeg bijvoorbeeld: tik op knop A.";
+    }
+
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, global::Android.Content.PM.Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (CheckSelfPermission(global::Android.Manifest.Permission.RecordAudio) == global::Android.Content.PM.Permission.Granted) ToggleListening();
+        else _result.Text = "Zonder microfoon kan Vox niet luisteren; typen kan wel.";
+    }
+
     private void StartVox()
     {
         if (VoxAccessibilityService.Instance is not { } s) { _result.Text = "Zet eerst de toegankelijkheidsservice aan."; return; }
         if (!ApiKeyStore.Has(this)) { _result.Text = "Voer eerst je Gemini API-sleutel in."; return; }
         s.ShowOverlay();
         _result.Text = "De Vox-balk staat bovenin, in de statusbalk. Tik erop om een opdracht te typen.";
+    }
+
+    private void HideVox()
+    {
+        if (VoxAccessibilityService.Instance?.Overlay is not { IsShown: true } bar) { _result.Text = "De Vox-balk staat al uit."; return; }
+        bar.Close();
+        _result.Text = "De Vox-balk is verborgen en Vox is gestopt. Met \"Vox-balk tonen\" komt hij terug.";
     }
 
     /// <summary>The debug button: opens the test screen, taps its buttons via the tree and via coordinates, and shows the result here.</summary>

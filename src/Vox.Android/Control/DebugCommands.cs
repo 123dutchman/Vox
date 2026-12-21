@@ -162,6 +162,14 @@ public static class DebugCommands
                     s.ShowOverlay();
                     Out($"Vox-balk getoond; API-sleutel {(ApiKeyStore.Has(context) ? "aanwezig" : "ONTBREEKT")}");
                     break;
+                case "listen":
+                    if (arg == "uit" || arg == "off") { Vox.Android.Audio.VoxListenService.Stop(context); Out("luisteren uit gevraagd"); }
+                    else
+                    {
+                        try { Vox.Android.Audio.VoxListenService.Start(context); Out("luisteren aan gevraagd"); }
+                        catch (Exception ex) { Out("luisteren starten mislukt: " + ex.GetType().Name + ": " + ex.Message); }
+                    }
+                    break;
                 case "hide":
                     s.HideOverlay();
                     Out("Vox-balk verborgen");

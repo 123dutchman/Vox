@@ -14,7 +14,7 @@ namespace Vox.Android.Session;
 /// phone tools executed one at a time. The Windows VoxSession does much more (voice, ChatGPT/Claude, checks after
 /// the turn); after the trial the two can share their logic (PLAN-ANDROID.md §8).
 /// </summary>
-public sealed class AndroidSession : IAsyncDisposable
+public sealed partial class AndroidSession : IAsyncDisposable
 {
     public const string Model = "gemini-live-1";
     private const string Tag = "Vox";
@@ -166,6 +166,7 @@ public sealed class AndroidSession : IAsyncDisposable
         old.Cancel();
         while (_calls.Reader.TryRead(out _)) { }
         _confirm.Answer(false);
+        _player?.Clear();
         Write("Gestopt door de gebruiker");
         Status?.Invoke("gestopt");
     }
@@ -202,8 +203,10 @@ public sealed class AndroidSession : IAsyncDisposable
         var config = new LiveSessionConfig
         {
             Model = Model,
-            SystemInstruction = SystemPrompt + "\n\n" + PhoneTools.Guide,
+            SystemInstruction = SystemPrompt + "\n\n" + PhoneTools.Guide + "\n\n" + VoiceGuide,
             MediaResolution = "MEDIA_RESOLUTION_MEDIUM",
+            // Gemini may stay silent on speech that is not meant for it (a conversation nearby), as on Windows.
+            ProactiveAudio = true,
             FunctionDeclarations = _tools.Declarations("BLOCKING"),
         };
         try
@@ -228,6 +231,16 @@ public sealed class AndroidSession : IAsyncDisposable
         if (client != _client && _client is not null) return;
         switch (ev)
         {
+            case AudioChunkEvent audio:
+                FirstResponse("spraak");
+                OnModelAudio(audio.Pcm);
+                break;
+            case InputTranscriptEvent it:
+                OnUserSpeech(it.Text);
+                break;
+            case InterruptedEvent:
+                OnInterrupted();
+                break;
             case OutputTranscriptEvent ot:
                 FirstResponse("antwoord");
                 AssistantText?.Invoke(ot.Text);
@@ -388,7 +401,7 @@ public sealed class AndroidSession : IAsyncDisposable
         if (!InAllowedApp(out var _)) return false;
         Write($"Bevestiging gevraagd: {action.Title} {action.What}");
         Status?.Invoke("wacht op jouw bevestiging");
-        bool yes = await _confirm.AskAsync(action, voice: false, TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
+        bool yes = await _confirm.AskAsync(action, voice: Listening, TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
         Write($"Bevestiging: {(yes ? "ja" : "nee")} voor '{action.What}'");
         if (yes) lock (_sync) _granted[action.Kind] = DateTime.UtcNow + GrantWindow;
         return yes;
