@@ -32,6 +32,10 @@ public sealed class ComputerUseTools : IDisposable
     public Func<VoxSettings, IComputerUseAgent>? CreateClaudeAgent { get; set; }
     private ComputerUseClient? _client;
     private CancellationTokenSource? _run;
+    /// <summary>With "Uitvoeren terwijl ik praat" the tasks of one spoken request run one after another.</summary>
+    private readonly SemaphoreSlim _queue = new(1, 1);
+    /// <summary>Bumped by <see cref="Stop"/>: tasks still waiting in the queue do not start any more.</summary>
+    private int _stops;
 
     /// <summary>Current step of the running task (intent), for the overlay.</summary>
     public event Action<string>? Progress;
@@ -93,7 +97,28 @@ public sealed class ComputerUseTools : IDisposable
         if (string.IsNullOrWhiteSpace(goal)) return ToolResult.Fail("Geef een doel op.");
         if (s.ScreenSharing == ScreenSharing.Off)
             return ToolResult.Fail("Scherm delen staat uit; een achtergrondtaak werkt op basis van schermbeelden. De gebruiker kan het aanzetten met de oog-knop.");
+        if (VoxSession.ActsWhileTalking(s))
+        {
+            // The user is still talking: this is the next step of the same request. It waits for the running task.
+            int stops = Volatile.Read(ref _stops);
+            if (_queue.CurrentCount == 0) VoxLog.Write($"Computer Use in de wachtrij: {goal}");
+            try { await _queue.WaitAsync(ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return ToolResult.Fail("De achtergrondtaak is gestopt voordat hij begon."); }
+            try
+            {
+                if (stops != Volatile.Read(ref _stops))
+                    return ToolResult.Fail("Niet gestart: de taken zijn gestopt voordat deze aan de beurt was.", new JsonObject { ["status"] = "stopped" });
+                return await StartNowAsync(s, goal, ct).ConfigureAwait(false);
+            }
+            finally { _queue.Release(); }
+        }
         Stop(); // one task at a time; a newer request replaces an old or paused one
+        return await StartNowAsync(s, goal, ct).ConfigureAwait(false);
+    }
+
+    private async Task<ToolResult> StartNowAsync(VoxSettings s, string goal, CancellationToken ct)
+    {
+        if (IsPaused) Stop(); // a task that waits for a yes is not "running": the next step replaces it
         IComputerUseAgent agent;
         var create = s.ControlProvider switch { AiProvider.ChatGpt => CreateChatGptAgent, AiProvider.Claude => CreateClaudeAgent, _ => null };
         try
@@ -203,6 +228,7 @@ public sealed class ComputerUseTools : IDisposable
     {
         CancellationTokenSource? run;
         IComputerUseAgent? agent;
+        Interlocked.Increment(ref _stops);
         lock (_sync) (run, agent) = (_run, _agent);
         try { run?.Cancel(); } catch (ObjectDisposedException) { }
         if (agent is not null) Clear(agent);

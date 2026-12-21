@@ -259,7 +259,7 @@ public static class ConfirmGate
         return null;
     }
 
-    private static List<string> Words(string normalized)
+    internal static List<string> Words(string normalized)
     {
         var list = new List<string>();
         var sb = new System.Text.StringBuilder();

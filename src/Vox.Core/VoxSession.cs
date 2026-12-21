@@ -70,6 +70,7 @@ public sealed class VoxSession : IAsyncDisposable
 
     // ---- checking the result: after the model's last action of a request, Vox looks once more
     private int _request;      // bumped for every new user request
+    private readonly SpokenStop _spokenStop = new();
     private volatile bool _acted; // a step that changes something finished since the model last saw the screen
     private volatile bool _toolTurn; // the model is in a turn in which it uses tools (also between two steps)
     private volatile bool _confirmPending; // Vox asks "Mag Vox deze stap doen?": the user may move the mouse to answer
@@ -383,6 +384,7 @@ public sealed class VoxSession : IAsyncDisposable
                               || settings.ClaudeAccount != _settings.ClaudeAccount
                               || settings.EnableMemory != _settings.EnableMemory
                               || settings.ConfirmImportantActions != _settings.ConfirmImportantActions
+                              || settings.ActWhileTalking != _settings.ActWhileTalking
                               || apiKey != _apiKey
                               || claudeKey != _claudeKey;
         bool micChanged = settings.EchoCancellation != _settings.EchoCancellation
@@ -890,6 +892,25 @@ public sealed class VoxSession : IAsyncDisposable
         UpdateStatus();
     }
 
+    /// <summary>The user said "stop" while Vox was working or talking: stop like the mouse does, but keep listening.</summary>
+    private void StopForVoice(string heard)
+    {
+        bool busy = _executor.IsBusy || _computerUse.IsWorking || _computerUse.IsPaused || _player?.IsPlaying == true;
+        VoxLog.Write($"Gesproken stop (\"{heard.Trim()}\"){(busy ? "" : ": er liep niets")}");
+        if (!busy) return;
+        _toolTurn = false;
+        _player?.Clear();
+        ConfirmGate.ResetGrants();
+        _computerUse.Stop();
+        _executor.CancelAll("De gebruiker zei stop. Stop met de huidige taak, doe niets meer en wacht op een nieuwe opdracht.");
+        lock (_sync)
+        {
+            if (_modelGenerating) _suppressTurn = true;
+        }
+        Info?.Invoke("Gestopt.");
+        UpdateStatus();
+    }
+
     /// <summary>Stops everything at once: listening, playback and the current answer.</summary>
     public void EmergencyStop()
     {
@@ -939,19 +960,46 @@ public sealed class VoxSession : IAsyncDisposable
     /// <summary>Gemini refused the session with Google Search: connect without it for the rest of this run.</summary>
     private bool _webSearchRejected;
 
-    private static LiveSessionConfig BuildConfig(VoxSettings s, ToolRegistry tools, string? resumptionHandle, bool webSearch) => new()
+    internal static LiveSessionConfig BuildConfig(VoxSettings s, ToolRegistry tools, string? resumptionHandle, bool webSearch) => new()
     {
         Model = s.Model,
         WebSearch = webSearch,
         SystemInstruction = s.SystemPrompt + "\n\n" + (s.OnlyRespondToRequests ? OnlyRequestsGuide + "\n\n" : "") + ControlGuide(s, webSearch) + "\n\n" + VisionTools.Guide
-            + (s.EnableMemory ? "\n\n" + MemoryTools.Guide : ""),
+            + (s.EnableMemory ? "\n\n" + MemoryTools.Guide : "")
+            + (ActsWhileTalking(s) ? "\n\n" + ActWhileTalkingGuide(s) : ""),
         ProactiveAudio = s.OnlyRespondToRequests,
         MediaResolution = string.IsNullOrWhiteSpace(s.MediaResolution) ? null : s.MediaResolution,
         Voice = string.IsNullOrWhiteSpace(s.Voice) ? null : s.Voice,
-        SilenceDurationMs = s.SilenceDurationMs,
+        // Each pause ends a piece of the request, so Vox can start on it while the user goes on talking.
+        SilenceDurationMs = ActsWhileTalking(s) ? Math.Min(s.SilenceDurationMs, ActWhileTalkingSilenceMs) : s.SilenceDurationMs,
+        ActivityHandling = ActsWhileTalking(s) ? "NO_INTERRUPTION" : null,
         ResumptionHandle = resumptionHandle,
         FunctionDeclarations = tools.Declarations(s.ToolBehavior, t => ToolAllowed(s, t)),
     };
+
+    /// <summary>"Uitvoeren terwijl ik praat" is on and Gemini Live listens (the other models only get whole requests).</summary>
+    internal static bool ActsWhileTalking(VoxSettings s) => s.ActWhileTalking && s.InputProvider == AiProvider.Gemini;
+
+    /// <summary>Longest pause that still counts as "the user goes on talking" while acting during speech.</summary>
+    internal const int ActWhileTalkingSilenceMs = 400;
+
+    internal static string ActWhileTalkingGuide(VoxSettings s)
+    {
+        var guide = """
+            ## Uitvoeren terwijl de gebruiker praat
+            - De gebruiker zegt vaak meerdere stappen in één lange zin ("open Paint, teken een huisje met een boom, sla het op in Afbeeldingen en deel het via Gmail"). Je hoort zo'n zin in stukken: elk stuk komt binnen zodra de gebruiker even pauzeert, terwijl die nog doorpraat.
+            - Is een stuk een complete opdracht, begin er dan meteen aan. Wacht niet tot de zin af is.
+            - Is een stuk duidelijk onaf ("teken een", "en dan"), doe dan nog niets en zeg niets: de rest komt zo.
+            - Elk volgend stuk is de volgende stap van dezelfde opdracht, in de volgorde waarin de gebruiker het zei. Doe wat al gedaan of al gestart is niet opnieuw. "Hem", "het" of "deze" gaat over het resultaat van de stap ervoor ("deel hem via Gmail" = de tekening die net is opgeslagen).
+            - Praten onderbreekt jou niet. Praat dus niet terwijl de gebruiker nog praat of terwijl je werkt: voer de stappen stil uit en zeg pas iets als alles klaar is, of als iets mislukt.
+            - Zegt de gebruiker "stop", dan stopt Vox zelf alles; jij hoeft dan niets te doen.
+            """;
+        if (s.EnableComputerControl && (Delegates(s) || s.ControlProvider == AiProvider.Gemini))
+            guide += "\n" + """
+            - Met computer_use_task: geef bij een nieuw stuk alleen die nieuwe stap als doel, zelfstandig beschreven, met wat de uitvoerder moet weten om aan te sluiten (bijv. "Sla de tekening die open staat in Paint op in de map Afbeeldingen"). Vox voert de taken na elkaar uit; een nieuwe taak vervangt de lopende niet. Stoppen gaat alleen met computer_use_stop.
+            """;
+        return guide;
+    }
 
     internal const string OnlyRequestsGuide = """
         ## Alleen reageren op opdrachten
@@ -1190,6 +1238,9 @@ public sealed class VoxSession : IAsyncDisposable
                     VoxLog.Write($"Bevestigingspopup: gesproken {(spoken ? "ja" : "nee")} (\"{it.Text.Trim()}\")");
                     Info?.Invoke(spoken ? "Bevestigd." : "Geannuleerd.");
                 }
+                // Talking does not cut Gemini off while acting during speech: "stop" stops the work here.
+                else if (client is LiveClient && ActsWhileTalking(_settings) && _spokenStop.Heard(it.Text))
+                    StopForVoice(it.Text);
                 lock (_sync)
                 {
                     if (!_awaitingResponse && _turnSource != TurnSource.PushToTalk)

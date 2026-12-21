@@ -24,6 +24,8 @@ public sealed record LiveSessionConfig
     public string? StartSensitivity { get; init; }
     /// <summary>END_SENSITIVITY_HIGH / END_SENSITIVITY_LOW, or null for the default.</summary>
     public string? EndSensitivity { get; init; }
+    /// <summary>START_OF_ACTIVITY_INTERRUPTS (default: talking cuts the model off) or NO_INTERRUPTION; null keeps the default.</summary>
+    public string? ActivityHandling { get; init; }
     public bool InputTranscription { get; init; } = true;
     /// <summary>proactivity.proactiveAudio: the model may stay silent on input that is not meant for it (e.g. a conversation with a colleague).</summary>
     public bool ProactiveAudio { get; init; }
@@ -84,6 +86,8 @@ public static class LiveProtocol
             ["generationConfig"] = generationConfig,
             ["realtimeInputConfig"] = new JsonObject { ["automaticActivityDetection"] = vad },
         };
+        if (!string.IsNullOrWhiteSpace(c.ActivityHandling))
+            setup["realtimeInputConfig"]!["activityHandling"] = c.ActivityHandling;
 
         if (!string.IsNullOrWhiteSpace(c.SystemInstruction))
         {

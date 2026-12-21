@@ -92,6 +92,15 @@ Voordat Vox iets verstuurt, opslaat, verwijdert, koopt of betaalt, verschijnt er
 - De popup staat niet op schermbeelden en pakt de focus niet af.
 - Uit te zetten in de instellingen (sectie *Computerbediening*).
 
+### Uitvoeren terwijl je praat (Gemini)
+
+Zeg je *"Open Paint, teken een huisje met een boom, sla het op in Afbeeldingen en deel het via Gmail"*, dan begint Vox al aan Paint terwijl je de rest nog zegt.
+
+- Elke korte pauze (hooguit 0,4 s) sluit een stap af. Vox begint daar meteen aan en voert de volgende stappen daarna uit, in de volgorde waarin je ze zei.
+- Doorpraten onderbreekt Vox dan niet meer. Zeg **"stop"** (of "hou op", "laat maar") om alles te stoppen; de noodstop werkt ook.
+- Laat Vox het werk aan een ander model over (ChatGPT of Claude, of een achtergrondtaak), dan komen de stappen in een wachtrij: een nieuwe stap vervangt de lopende niet meer.
+- Staat standaard aan. Uit te zetten in de instellingen (sectie *Luisteren en antwoorden*, "Uitvoeren terwijl ik praat"). Alleen met Gemini als luisteraar: ChatGPT en Claude krijgen pas je hele zin.
+
 ## Scherm delen (fase 3)
 
 Met de oog-knop in de balk kies je hoe Vox je scherm ziet:
