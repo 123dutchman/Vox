@@ -16,6 +16,21 @@ public static class TestScreen
     public static int ScrollY { get; internal set; }
 
     internal static void OnClicked(string name) => Clicked?.Invoke(name);
+
+    /// <summary>The open test screen, to mark it secure (FLAG_SECURE, like a banking app) in a test.</summary>
+    internal static TestActivity? Current { get; set; }
+
+    /// <summary>Marks the test screen secure or not; false when it is not open.</summary>
+    public static bool SetSecure(bool on)
+    {
+        if (Current is not { } a) return false;
+        a.RunOnUiThread(() =>
+        {
+            if (on) a.Window!.AddFlags(WindowManagerFlags.Secure);
+            else a.Window!.ClearFlags(WindowManagerFlags.Secure);
+        });
+        return true;
+    }
 }
 
 /// <summary>
@@ -32,6 +47,7 @@ public sealed class TestActivity : Activity
     {
         base.OnCreate(savedInstanceState);
         Window!.AddFlags(WindowManagerFlags.KeepScreenOn);
+        TestScreen.Current = this;
 
         var scroll = new ScrollView(this) { Id = View.GenerateViewId() };
         scroll.SetBackgroundColor(Color.Rgb(0x12, 0x2A, 0x3A));

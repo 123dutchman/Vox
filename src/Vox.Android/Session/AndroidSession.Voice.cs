@@ -88,6 +88,8 @@ public sealed partial class AndroidSession
             {
                 _speaking = true;
                 _voiceStart = now;
+                // A new utterance after a stop is a new request (not the "stop" itself, which halted a moment ago).
+                if (_halt is not null && Stopwatch.GetElapsedTime(_haltedAt).TotalMilliseconds > 1500) _halt = null;
                 if (Stopwatch.GetElapsedTime(_lastSpeechFrame).TotalMilliseconds > 1500)
                 {
                     _lastSpeechFrame = now;
@@ -120,14 +122,15 @@ public sealed partial class AndroidSession
         try
         {
             if (VoxAccessibilityService.Instance is not { } service || _client is not { IsReady: true } client) return;
-            if (!InAllowedApp(out var pkg)) { Write($"Testmodus: geen schermbeeld bij spraak, vooraan staat {pkg}"); return; }
+            if (CheckPlace() is { Look: not Look.Ok } place) { Write($"Geen schermbeeld bij spraak: {place.Reason}"); return; }
             _screen ??= new PhoneScreen(service);
             var shot = await _screen.TakeAsync().ConfigureAwait(false);
-            if (!InAllowedApp(out _)) return;
+            if (CheckPlace().Look != Look.Ok) return;
             client.SendImage(shot.Jpeg);
             _screen.MarkSent(shot);
             Write($"Schermbeeld bij spraak ({shot.Ms} ms, {shot.Jpeg.Length / 1024} kB)");
         }
+        catch (SecureScreenException ex) { Write("Geen schermbeeld bij spraak: " + ex.Message); }
         catch (Exception ex) { Write("Schermbeeld bij spraak mislukt: " + ex.Message); }
     }
 
@@ -135,6 +138,7 @@ public sealed partial class AndroidSession
     private void OnUserSpeech(string text)
     {
         UserSpeech?.Invoke(text);
+        HeardRequest(text);
         if (_confirm.IsPending)
         {
             if (_confirm.Heard(text) is { } yes) { Write($"Bevestiging gesproken: {(yes ? "ja" : "nee")} (\"{text.Trim()}\")"); Status?.Invoke(yes ? "bevestigd" : "geannuleerd"); }

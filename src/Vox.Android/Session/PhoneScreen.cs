@@ -27,7 +27,47 @@ public sealed class PhoneScreen(VoxAccessibilityService service)
             await Task.Delay(350).ConfigureAwait(false);
             r = await service.ScreenshotAsync(MaxSide, 70).ConfigureAwait(false);
         }
-        return new Shot(r.Jpeg, r.W, r.H, sw.ElapsedMilliseconds, Fingerprint(r.Jpeg));
+        catch (InvalidOperationException ex) when (ex.Message.Contains("beveiligd", StringComparison.Ordinal))
+        {
+            throw new SecureScreenException("Dit is een beveiligd scherm (bijvoorbeeld een bank-app of wachtwoord): daar kijkt en tikt Vox niet.");
+        }
+        var print = Fingerprint(r.Jpeg);
+        if (IsBlack(print)) throw new SecureScreenException("Het schermbeeld is zwart: dit is een beveiligd scherm of het scherm staat uit. Daar kijkt en tikt Vox niet.");
+        return new Shot(r.Jpeg, r.W, r.H, sw.ElapsedMilliseconds, print);
+    }
+
+    /// <summary>
+    /// A secure screen (FLAG_SECURE) comes out black. Below the status bar almost every cell is black then; a dark app
+    /// still has text and icons.
+    /// </summary>
+    private static bool IsBlack(byte[] print) => DarkShare(print) >= 0.99;
+
+    /// <summary>
+    /// Share of black cells between the status bar with the Vox bar (top 6 rows) and the navigation bar (bottom 4 rows):
+    /// those stay visible on a secure screen.
+    /// </summary>
+    public static double DarkShare(byte[] print)
+    {
+        // Also not the outer column on each side: the glow along the edge while Vox works.
+        int dark = 0, cells = 0;
+        for (int row = 6; row < GridH - 4; row++)
+            for (int col = 1; col < GridW - 1; col++, cells++)
+                if (print[row * GridW + col] < 6) dark++;
+        return dark / (double)cells;
+    }
+
+    /// <summary>For the debug command: a screenshot without the secure check, and how dark it is per band of rows.</summary>
+    public async Task<string> DarkReportAsync()
+    {
+        var r = await service.ScreenshotAsync(MaxSide, 70).ConfigureAwait(false);
+        var p = Fingerprint(r.Jpeg);
+        var bands = Enumerable.Range(0, 13).Select(b =>
+        {
+            int from = b * 6 * GridW, to = Math.Min(p.Length, (b + 1) * 6 * GridW), dark = 0;
+            for (int i = from; i < to; i++) if (p[i] < 6) dark++;
+            return $"{dark * 100 / (to - from)}";
+        });
+        return $"zwart onder de statusbalk {DarkShare(p):P1}; per band van 6 rijen (% zwart): {string.Join(" ", bands)}";
     }
 
     /// <summary>The model got this image.</summary>
@@ -65,3 +105,6 @@ public sealed class PhoneScreen(VoxAccessibilityService service)
         return print;
     }
 }
+
+/// <summary>The screen in front may not be captured: nothing goes to the model and Vox stops.</summary>
+public sealed class SecureScreenException(string message) : Exception(message);

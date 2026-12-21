@@ -34,10 +34,11 @@ public class MainActivity : Activity
         _key = new EditText(this) { Hint = "Gemini API-sleutel", InputType = InputTypes.ClassText | InputTypes.TextVariationPassword };
         column.AddView(_key);
         column.AddView(Action("Sleutel opslaan", SaveKey));
-        column.AddView(Action("Vox-balk tonen", StartVox));
-        column.AddView(Action("Vox-balk verbergen", HideVox));
+        column.AddView(Text("Open Vox met het toegankelijkheidsicoontje rechts in de navigatiebalk (of met twee vingers omhoog bij veeggebaren). Zet daarvoor één keer de snelkoppeling van Vox aan.", 14));
+        column.AddView(Action("Snelkoppeling instellen", OpenShortcutSettings));
+        column.AddView(Action("Vox openen", StartVox));
         column.AddView(Action("Luisteren aan/uit", ToggleListening));
-        var test = new Switch(this) { Text = "Testmodus: Vox ziet en bedient alleen het testscherm en de rekenmachine", Checked = AndroidSession.Current.TestMode, TextSize = 15 };
+        var test = new Switch(this) { Text = "Testmodus: Vox ziet en bedient alleen het testscherm, de rekenmachine, het zoeken in Instellingen en Wikipedia in Chrome", Checked = AndroidSession.Current.TestMode, TextSize = 15 };
         test.SetPadding(0, 24, 0, 24);
         test.CheckedChange += (_, e) => AndroidSession.Current.TestMode = e.IsChecked;
         column.AddView(test);
@@ -92,15 +93,22 @@ public class MainActivity : Activity
     {
         if (VoxAccessibilityService.Instance is not { } s) { _result.Text = "Zet eerst de toegankelijkheidsservice aan."; return; }
         if (!ApiKeyStore.Has(this)) { _result.Text = "Voer eerst je Gemini API-sleutel in."; return; }
-        s.ShowOverlay();
-        _result.Text = "De Vox-balk staat bovenin, in de statusbalk. Tik erop om een opdracht te typen.";
+        s.Overlay?.OpenPanel();
     }
 
-    private void HideVox()
+    /// <summary>The page of the Vox service in Settings, where the user picks the gesture as its shortcut.</summary>
+    private void OpenShortcutSettings()
     {
-        if (VoxAccessibilityService.Instance?.Overlay is not { IsShown: true } bar) { _result.Text = "De Vox-balk staat al uit."; return; }
-        bar.Close();
-        _result.Text = "De Vox-balk is verborgen en Vox is gestopt. Met \"Vox-balk tonen\" komt hij terug.";
+        var component = new ComponentName(this, "nl.vox.proef.VoxAccessibilityService").FlattenToString();
+        try
+        {
+            StartActivity(new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").PutExtra(Intent.ExtraComponentName, component));
+        }
+        catch (ActivityNotFoundException)
+        {
+            StartActivity(new Intent(Settings.ActionAccessibilitySettings));
+        }
+        _result.Text = "Zet bij Vox de snelkoppeling aan en kies de toegankelijkheidsknop. Het icoontje verschijnt rechts in de navigatiebalk.";
     }
 
     /// <summary>The debug button: opens the test screen, taps its buttons via the tree and via coordinates, and shows the result here.</summary>

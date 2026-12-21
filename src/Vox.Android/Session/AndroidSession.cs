@@ -23,7 +23,7 @@ public sealed partial class AndroidSession : IAsyncDisposable
     private static readonly TimeSpan FrameSettleTime = TimeSpan.FromMilliseconds(350);
 
     public const string SystemPrompt = """
-        Je bent Vox, een assistent op de Android-telefoon van de gebruiker. Antwoord in het Nederlands, tenzij de gebruiker een andere taal gebruikt. Houd antwoorden kort en concreet: één tot drie zinnen. De gebruiker kan praten of typen; behandel beide hetzelfde.
+        Je bent Vox, een assistent op de Android-telefoon van de gebruiker. Antwoord in het Nederlands, tenzij de gebruiker een andere taal gebruikt. Houd antwoorden kort en concreet: één tot drie zinnen. De gebruiker kan praten of typen; behandel beide hetzelfde. Vraag nooit zelf om toestemming of bevestiging ("weet je het zeker?", "zal ik dat doen?"): voer uit wat de gebruiker vraagt; bij risicovolle stappen vraagt Vox zelf om bevestiging.
         """;
 
     private static AndroidSession? _current;
@@ -66,39 +66,10 @@ public sealed partial class AndroidSession : IAsyncDisposable
     public bool IsConnected => _client?.IsReady == true;
     public string LastLatency => _lastLatency;
 
-    // ================================================================== test mode
-
-    /// <summary>The apps Vox may see and operate in test mode: its own test screen and the calculator.</summary>
-    public static readonly HashSet<string> TestApps = ["nl.vox.proef", "com.sec.android.app.popupcalculator", "com.google.android.calculator"];
-
-    /// <summary>
-    /// Test mode (on by default in the trial version): Vox only sees and operates <see cref="TestApps"/>. With another
-    /// app in front no screenshot goes to the model, no step is done, and Vox stops. Home, Recents and Notifications,
-    /// other apps and websites are refused.
-    /// </summary>
-    public bool TestMode
-    {
-        get => Prefs.GetBoolean("testmode", true);
-        set => Prefs.Edit()!.PutBoolean("testmode", value)!.Apply();
-    }
-
-    private ISharedPreferences Prefs => _context.GetSharedPreferences("vox", FileCreationMode.Private)!;
-
-    /// <summary>The app in front may be seen and operated (always true outside test mode).</summary>
-    private bool InAllowedApp(out string package)
-    {
-        package = VoxAccessibilityService.Instance?.ForegroundPackage ?? "";
-        return !TestMode || TestApps.Contains(package);
-    }
-
-    private string TestModeRefusal(string package) =>
-        $"Testmodus: Vox mag nu alleen het testscherm en de rekenmachine zien en bedienen, en vooraan staat een andere app ({package}). Er is geen schermbeeld gemaakt en Vox is gestopt. Doe niets meer en zeg de gebruiker kort dat dit buiten de testmodus valt.";
-
     private AndroidSession(Context context)
     {
         _context = context;
-        PhoneTools.Register(_tools, () => VoxAccessibilityService.Instance, ConfirmAsync, () => OverlayHeight,
-            () => TestMode, pkg => TestApps.Contains(pkg));
+        PhoneTools.Register(_tools, () => VoxAccessibilityService.Instance, ConfirmAsync, () => OverlayHeight, this);
         _ = Task.Run(ExecuteLoopAsync);
     }
 
@@ -110,7 +81,7 @@ public sealed partial class AndroidSession : IAsyncDisposable
 
     // ================================================================== requests
 
-    /// <summary>A typed request: a screenshot first, then the text.</summary>
+    /// <summary>A typed request: a screenshot first (only where Vox may look), then the text.</summary>
     public async Task SendTextAsync(string text)
     {
         text = text.Trim();
@@ -120,21 +91,37 @@ public sealed partial class AndroidSession : IAsyncDisposable
         {
             if (VoxAccessibilityService.Instance is not { } service) { Status?.Invoke("Zet eerst de toegankelijkheidsservice van Vox aan."); return; }
             _screen ??= new PhoneScreen(service);
-            if (!InAllowedApp(out var pkg))
+            var place = CheckPlace();
+            if (place.Look == Look.Blocked)
             {
-                Write($"Testmodus: opdracht niet verstuurd, vooraan staat {pkg}");
-                Status?.Invoke("Testmodus: Vox werkt nu alleen in het testscherm en de rekenmachine.");
+                Write($"Opdracht niet verstuurd: {place.Reason}");
+                Status?.Invoke(place.Reason);
                 return;
             }
+            Resume(text);
             Status?.Invoke(IsConnected ? "kijken…" : "verbinden…");
             var connectTask = EnsureConnectedAsync();
-            var shotTask = _screen.TakeAsync();
+            var shotTask = place.Look == Look.Ok ? _screen.TakeAsync() : null;
             var client = await connectTask.ConfigureAwait(false);
             long connectMs = (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-            var shot = await shotTask.ConfigureAwait(false);
-            client.SendImage(shot.Jpeg);
-            _screen.MarkSent(shot);
-            await Task.Delay(FrameSettleTime).ConfigureAwait(false);
+            string shotInfo = "geen schermbeeld";
+            if (shotTask is not null)
+            {
+                PhoneScreen.Shot shot;
+                try { shot = await shotTask.ConfigureAwait(false); }
+                catch (SecureScreenException ex)
+                {
+                    Write($"Opdracht niet verstuurd: {ex.Message}");
+                    Status?.Invoke(ex.Message);
+                    return;
+                }
+                // The screen may have changed while the shot was taken (an app opened by the user).
+                if (CheckPlace().Look != Look.Ok) { Status?.Invoke("Het scherm veranderde; probeer het opnieuw."); return; }
+                client.SendImage(shot.Jpeg);
+                _screen.MarkSent(shot);
+                shotInfo = $"schermbeeld {shot.Ms} ms, {shot.W}x{shot.H}, {shot.Jpeg.Length / 1024} kB";
+                await Task.Delay(FrameSettleTime).ConfigureAwait(false);
+            }
             lock (_sync)
             {
                 _requestStart = start;
@@ -142,9 +129,10 @@ public sealed partial class AndroidSession : IAsyncDisposable
                 _firstSeen = false;
                 _toolCount = 0;
             }
-            client.SendText(text);
+            client.SendText(place.Look == Look.Ok ? text : $"({place.Reason}) {text}");
+            SetBusy(true);
             Status?.Invoke("denken…");
-            Write($"Opdracht verstuurd na {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms (verbinding {connectMs} ms, schermbeeld {shot.Ms} ms, {shot.W}x{shot.H}, {shot.Jpeg.Length / 1024} kB): {text}");
+            Write($"Opdracht verstuurd na {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms (verbinding {connectMs} ms, {shotInfo}): {text}");
         }
         catch (Exception ex)
         {
@@ -153,23 +141,11 @@ public sealed partial class AndroidSession : IAsyncDisposable
         }
     }
 
-    /// <summary>Stops the running and waiting steps and closes a confirmation question with "no".</summary>
-    public void Stop()
-    {
-        CancellationTokenSource old;
-        lock (_sync)
-        {
-            old = _stop;
-            _stop = new CancellationTokenSource();
-            _granted.Clear();
-        }
-        old.Cancel();
-        while (_calls.Reader.TryRead(out _)) { }
-        _confirm.Answer(false);
-        _player?.Clear();
-        Write("Gestopt door de gebruiker");
-        Status?.Invoke("gestopt");
-    }
+    /// <summary>
+    /// The emergency stop (the Stop button, the ✕, "stop" spoken, the debug command): cancels the running step,
+    /// refuses the steps that follow in this turn, closes a confirmation question with "no" and silences Vox.
+    /// </summary>
+    public void Stop() => Halt("Gestopt door de gebruiker. Voer niets meer uit en wacht op een nieuwe opdracht.", byUser: true);
 
     /// <summary>The user's answer to the confirmation question (buttons in the bar, or the debug command).</summary>
     public bool AnswerConfirm(bool yes) => _confirm.Answer(yes);
@@ -251,6 +227,7 @@ public sealed partial class AndroidSession : IAsyncDisposable
                 break;
             case ToolCallEvent tc:
                 FirstResponse("actie " + tc.Calls[0].Name);
+                if (_halt is null) SetBusy(true);
                 foreach (var call in tc.Calls) _calls.Writer.TryWrite(call);
                 break;
             case ToolCallCancellationEvent tcc:
@@ -270,6 +247,7 @@ public sealed partial class AndroidSession : IAsyncDisposable
                     }
                     var summary = $"klaar in {total / 1000:F1} s, {tools} {(tools == 1 ? "actie" : "acties")}";
                     Write($"Beurt klaar: {summary} ({sinceText:F0} ms na versturen)");
+                    SetBusy(false);
                     TurnComplete?.Invoke(summary);
                     Status?.Invoke(summary);
                     break;
@@ -317,71 +295,100 @@ public sealed partial class AndroidSession : IAsyncDisposable
         else
         {
             var display = def.Display?.Invoke(call.Args) ?? call.Name;
-            Status?.Invoke("bezig: " + display);
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(stop);
-            cts.CancelAfter(def.Timeout);
-            lock (_sync) _running[call.Id] = cts;
-            try
+            var before = CheckPlace();
+            bool performed = false;
+            if (_halt is { } halt)
             {
-                result = InAllowedApp(out var before)
-                    ? await def.Handler(call.Args, cts.Token).ConfigureAwait(false)
-                    : ToolResult.Fail(TestModeRefusal(before));
+                result = ToolResult.Fail(halt);
             }
-            catch (OperationCanceledException)
+            else if (before.Look == Look.Blocked || (before.Look == Look.End && !Navigates(call.Name)))
             {
-                result = ToolResult.Fail(stop.IsCancellationRequested ? "Gestopt door de gebruiker." : "Afgebroken: de stap duurde te lang.");
+                result = ToolResult.Fail(before.Reason + " Doe niets meer en zeg dat kort.");
+                if (before.Look == Look.Blocked) Halt(before.Reason, byUser: false);
             }
-            catch (Exception ex)
+            else
             {
-                result = ToolResult.Fail(ex.Message);
-            }
-            finally
-            {
-                lock (_sync) _running.Remove(call.Id);
+                Status?.Invoke("bezig: " + display);
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                cts.CancelAfter(def.Timeout);
+                lock (_sync) _running[call.Id] = cts;
+                try
+                {
+                    result = await def.Handler(call.Args, cts.Token).ConfigureAwait(false);
+                    performed = true;
+                }
+                catch (OperationCanceledException)
+                {
+                    result = ToolResult.Fail(stop.IsCancellationRequested ? "Gestopt door de gebruiker. Voer niets meer uit en wacht op een nieuwe opdracht." : "Afgebroken: de stap duurde te lang.");
+                }
+                catch (Exception ex)
+                {
+                    result = ToolResult.Fail(ex.Message);
+                }
+                finally
+                {
+                    lock (_sync) _running.Remove(call.Id);
+                }
             }
             long actMs = sw.ElapsedMilliseconds;
 
-            // The step led out of the allowed apps (test mode): no screenshot, stop.
-            if (!InAllowedApp(out var after))
-            {
-                Write($"Testmodus: na {call.Name} staat {after} vooraan; geen schermbeeld, gestopt");
-                result = ToolResult.Fail(TestModeRefusal(after));
-                Stop();
-            }
-            else if (result.Ok && def.RefreshScreen && _screen is { } screen && !stop.IsCancellationRequested)
-            {
-                try
-                {
-                    if (def.ScreenSettleMs > 0) await Task.Delay(def.ScreenSettleMs).ConfigureAwait(false);
-                    var shot = await screen.TakeAsync().ConfigureAwait(false);
-                    // Something that opens a little later (an app, a page): keep looking for a while.
-                    var waited = Stopwatch.StartNew();
-                    while (!def.AlwaysSendScreen && !screen.ChangedSinceSent(shot) && waited.ElapsedMilliseconds < def.WaitForChangeMs && InAllowedApp(out _))
-                    {
-                        await Task.Delay(350).ConfigureAwait(false);
-                        shot = await screen.TakeAsync().ConfigureAwait(false);
-                    }
-                    if (!InAllowedApp(out var late))
-                    {
-                        Write($"Testmodus: na {call.Name} staat {late} vooraan; geen schermbeeld, gestopt");
-                        result = ToolResult.Fail(TestModeRefusal(late));
-                        Stop();
-                    }
-                    else if (def.AlwaysSendScreen || screen.ChangedSinceSent(shot))
-                    {
-                        image = shot.Jpeg;
-                        screen.MarkSent(shot);
-                    }
-                    else screenNote = "Het scherm is niet zichtbaar veranderd.";
-                }
-                catch (Exception ex) { screenNote = "Geen nieuw schermbeeld: " + ex.Message; }
-            }
-            Write($"Tool {call.Name} {(result.Ok ? "ok" : "mislukt")} in {actMs} ms (met schermbeeld {sw.ElapsedMilliseconds} ms{(image is null ? ", zonder beeld" : "")}): {display} → {Short(result.Message)}");
+            // Stopped while the step ran: it happened, but the model must not continue.
+            if (performed && _halt is { } stopped) result = ToolResult.Fail($"{result.Message} {stopped}");
+            else if (performed && result.Ok && !stop.IsCancellationRequested)
+                (result, image, screenNote) = await AfterStepAsync(call.Name, def, result).ConfigureAwait(false);
+            Write($"Tool {call.Name} {(result.Ok ? "ok" : performed ? "mislukt" : "geweigerd")} in {actMs} ms (met schermbeeld {sw.ElapsedMilliseconds} ms{(image is null ? ", zonder beeld" : "")}): {display} → {Short(result.Message)}");
         }
 
         var response = new JsonObject { ["ok"] = result.Ok, [result.Ok ? "result" : "error"] = result.Message };
         if (screenNote is not null) response["screen"] = screenNote;
         if (client is { IsOpen: true }) client.SendToolResponse(call.Id, call.Name, response, null, image);
+    }
+
+    /// <summary>
+    /// After a step: where are we now? Somewhere Vox may not look: no screenshot (and stop when blocked). Otherwise a
+    /// new screenshot when the screen changed, waiting a while for something that opens a little later.
+    /// </summary>
+    private async Task<(ToolResult, byte[]?, string?)> AfterStepAsync(string name, ToolDefinition def, ToolResult result)
+    {
+        if (CheckPlace() is { Look: not Look.Ok } place) return Arrived(name, result, place);
+        if (!def.RefreshScreen || _screen is not { } screen) return (result, null, null);
+        try
+        {
+            if (def.ScreenSettleMs > 0) await Task.Delay(def.ScreenSettleMs).ConfigureAwait(false);
+            var shot = await screen.TakeAsync().ConfigureAwait(false);
+            var waited = Stopwatch.StartNew();
+            while (!def.AlwaysSendScreen && !screen.ChangedSinceSent(shot) && waited.ElapsedMilliseconds < def.WaitForChangeMs && CheckPlace().Look == Look.Ok)
+            {
+                await Task.Delay(350).ConfigureAwait(false);
+                shot = await screen.TakeAsync().ConfigureAwait(false);
+            }
+            // Checked again right before the image leaves the phone.
+            if (CheckPlace() is { Look: not Look.Ok } late) return Arrived(name, result, late);
+            if (_halt is not null) return (result, null, null);
+            if (def.AlwaysSendScreen || screen.ChangedSinceSent(shot))
+            {
+                screen.MarkSent(shot);
+                return (result, shot.Jpeg, null);
+            }
+            return (result, null, "Het scherm is niet zichtbaar veranderd.");
+        }
+        catch (SecureScreenException ex)
+        {
+            Halt(ex.Message, byUser: false);
+            return (ToolResult.Fail(ex.Message + " Er is geen schermbeeld gemaakt en Vox is gestopt. Doe niets meer en zeg dat kort."), null, null);
+        }
+        catch (Exception ex) { return (result, null, "Geen nieuw schermbeeld: " + ex.Message); }
+    }
+
+    private (ToolResult, byte[]?, string?) Arrived(string name, ToolResult result, Place place)
+    {
+        if (place.Look == Look.End)
+        {
+            Write($"Na {name}: {place.Reason}");
+            return (ToolResult.Success($"{result.Message} {place.Reason} Is dit wat de gebruiker vroeg, zeg dan kort dat het gelukt is en doe niets meer. Anders kun je alleen nog open_app of open_url gebruiken."), null, null);
+        }
+        Halt(place.Reason, byUser: false);
+        return (ToolResult.Fail(place.Reason + " Er is geen schermbeeld gemaakt en Vox is gestopt. Doe niets meer en zeg dat kort."), null, null);
     }
 
     private static string Short(string s) => s.Length <= 120 ? s.Replace('\n', ' ') : s[..119].Replace('\n', ' ') + "…";
@@ -398,7 +405,7 @@ public sealed partial class AndroidSession : IAsyncDisposable
                 Write($"Bevestiging: '{action.What}' valt onder een eerder ja");
                 return true;
             }
-        if (!InAllowedApp(out var _)) return false;
+        if (CheckPlace().Look != Look.Ok || _halt is not null) return false;
         Write($"Bevestiging gevraagd: {action.Title} {action.What}");
         Status?.Invoke("wacht op jouw bevestiging");
         bool yes = await _confirm.AskAsync(action, voice: Listening, TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);

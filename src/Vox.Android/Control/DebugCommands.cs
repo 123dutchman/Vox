@@ -159,8 +159,16 @@ public static class DebugCommands
                     }
                     break;
                 case "start":
-                    s.ShowOverlay();
-                    Out($"Vox-balk getoond; API-sleutel {(ApiKeyStore.Has(context) ? "aanwezig" : "ONTBREEKT")}");
+                    Out($"Vox klaar (chatkaart {(s.Overlay?.PanelOpen == true ? "open" : "dicht")}); API-sleutel {(ApiKeyStore.Has(context) ? "aanwezig" : "ONTBREEKT")}");
+                    break;
+                case "busy":
+                    Session.AndroidSession.Current.DebugBusy(arg is not ("uit" or "off"));
+                    Out($"bezig: {Session.AndroidSession.Current.Busy}");
+                    break;
+                case "panel":
+                    if (arg is "dicht" or "uit") s.Overlay?.ClosePanel(); else s.Overlay?.OpenPanel();
+                    await Task.Delay(600).ConfigureAwait(false);
+                    Out($"chatkaart {(s.Overlay?.PanelOpen == true ? "open" : "dicht")}");
                     break;
                 case "listen":
                     if (arg == "uit" || arg == "off") { Vox.Android.Audio.VoxListenService.Stop(context); Out("luisteren uit gevraagd"); }
@@ -170,11 +178,21 @@ public static class DebugCommands
                         catch (Exception ex) { Out("luisteren starten mislukt: " + ex.GetType().Name + ": " + ex.Message); }
                     }
                     break;
-                case "hide":
-                    s.HideOverlay();
-                    Out("Vox-balk verborgen");
+                case "secure":
+                    Out(TestScreen.SetSecure(arg is "aan" or "on") ? $"testscherm beveiligd: {arg}" : "testscherm is niet open");
                     break;
+                case "dark":
+                    if (VoxAccessibilityService.Instance is { } svc) Out(await new Session.PhoneScreen(svc).DarkReportAsync());
+                    break;
+                case "place":
+                    {
+                        var pl = Session.AndroidSession.Current.CheckPlace();
+                        Out($"plaats: {pl.Look} ({pl.Package}) testmodus {(Session.AndroidSession.Current.TestMode ? "AAN" : "UIT")} {pl.Reason}");
+                        break;
+                    }
                 case "ask":
+                    // Tests from the PC only in test mode: outside it a screenshot of whatever is in front would go to Gemini.
+                    if (!Session.AndroidSession.Current.TestMode) { Out("GEWEIGERD: de testmodus staat uit; debugopdrachten naar Gemini alleen in de testmodus"); break; }
                     await AskAsync(arg, Out).ConfigureAwait(false);
                     break;
                 case "bench":

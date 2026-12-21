@@ -32,6 +32,25 @@ public sealed class VoxAccessibilityService : AccessibilityService
     /// <summary>The app in front, as the last window event said.</summary>
     public string ForegroundPackage => RootInActiveWindow?.PackageName ?? _foreground;
 
+    /// <summary>The phone is locked (the lock screen is showing).</summary>
+    public bool IsLocked => ((global::Android.App.KeyguardManager)GetSystemService(KeyguardService)!).IsKeyguardLocked;
+
+    private string? _home;
+
+    /// <summary>The package of the home screen (launcher).</summary>
+    public string HomePackage => _home ??= ResolveHome();
+
+    private string ResolveHome()
+    {
+        var home = new Intent(Intent.ActionMain).AddCategory(Intent.CategoryHome);
+        var info = OperatingSystem.IsAndroidVersionAtLeast(33)
+            ? PackageManager!.ResolveActivity(home, global::Android.Content.PM.PackageManager.ResolveInfoFlags.Of(0))
+#pragma warning disable CA1422 // the old overload for Android 11 and 12
+            : PackageManager!.ResolveActivity(home, 0);
+#pragma warning restore CA1422
+        return info?.ActivityInfo?.PackageName ?? "";
+    }
+
     /// <summary>Time since the screen last changed (a window opened or its content changed).</summary>
     public TimeSpan SinceLastChange => Stopwatch.GetElapsedTime(_lastChangeTicks);
 
@@ -39,24 +58,33 @@ public sealed class VoxAccessibilityService : AccessibilityService
     {
         base.OnServiceConnected();
         Instance = this;
+        Overlay = new Session.VoxOverlay(this, Session.AndroidSession.Current);
+        // The accessibility gesture (two fingers up from the bottom edge) or button opens the chat card.
+        _button = new ButtonCallback(() => Overlay?.TogglePanel());
+        AccessibilityButtonController.RegisterAccessibilityButtonCallback(_button);
         Log.Info(Tag, "Toegankelijkheidsservice verbonden");
         _ = Task.Run(() => { try { Apps(); } catch (Exception ex) { Log.Warn(Tag, "Apps lezen mislukt: " + ex.Message); } });
     }
 
-    /// <summary>The Vox bar at the top of the screen (shown when the user starts Vox).</summary>
-    public Session.OverlayBar? Overlay { get; private set; }
+    /// <summary>What the user sees of Vox: the chat card, the glow while it works, the confirmation card.</summary>
+    public Session.VoxOverlay? Overlay { get; private set; }
 
-    public void ShowOverlay()
+    private ButtonCallback? _button;
+
+    private sealed class ButtonCallback(System.Action clicked) : AccessibilityButtonController.AccessibilityButtonCallback
     {
-        Overlay ??= new Session.OverlayBar(this, Session.AndroidSession.Current);
-        Overlay.Show();
+        public override void OnClicked(AccessibilityButtonController? controller) => clicked();
     }
 
-    public void HideOverlay() => Overlay?.Hide();
+    private static long _ownGestureUntil;
+
+    /// <summary>Vox is tapping or swiping itself right now (so a touch is not the user' s).</summary>
+    public static bool OwnGestureActive => System.Environment.TickCount64 < Interlocked.Read(ref _ownGestureUntil);
 
     public override bool OnUnbind(Intent? intent)
     {
-        Overlay?.Hide();
+        if (_button is not null) AccessibilityButtonController.UnregisterAccessibilityButtonCallback(_button);
+        Overlay?.RemoveAll();
         Instance = null;
         Log.Info(Tag, "Toegankelijkheidsservice losgekoppeld");
         return base.OnUnbind(intent);
@@ -159,9 +187,15 @@ public sealed class VoxAccessibilityService : AccessibilityService
         var stroke = new GestureDescription.StrokeDescription(path, 0, Math.Max(1, durationMs));
         var gesture = new GestureDescription.Builder().AddStroke(stroke)!.Build()!;
         var cb = new GestureDone();
-        if (!DispatchGesture(gesture, cb, null)) return false;
-        var done = await Task.WhenAny(cb.Done.Task, Task.Delay((int)durationMs + 2000)).ConfigureAwait(false);
-        return done == cb.Done.Task && cb.Done.Task.Result;
+        // Touches during Vox' own gesture are not the user's (they do not stop Vox).
+        Interlocked.Exchange(ref _ownGestureUntil, System.Environment.TickCount64 + durationMs + 2000);
+        try
+        {
+            if (!DispatchGesture(gesture, cb, null)) return false;
+            var done = await Task.WhenAny(cb.Done.Task, Task.Delay((int)durationMs + 2000)).ConfigureAwait(false);
+            return done == cb.Done.Task && cb.Done.Task.Result;
+        }
+        finally { Interlocked.Exchange(ref _ownGestureUntil, System.Environment.TickCount64 + 150); }
     }
 
     private sealed class GestureDone : GestureResultCallback
@@ -274,6 +308,17 @@ public sealed class VoxAccessibilityService : AccessibilityService
         launch.AddFlags(ActivityFlags.NewTask | ActivityFlags.ResetTaskIfNeeded);
         StartActivity(launch);
         return ToolResult.Success($"'{hit.Label}' geopend.");
+    }
+
+    /// <summary>Settings on its search screen, without the main page (which shows the account name).</summary>
+    public ToolResult OpenSettingsSearch()
+    {
+        try
+        {
+            StartActivity(new Intent("android.settings.APP_SEARCH_SETTINGS").AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTask));
+            return ToolResult.Success("Instellingen geopend op het zoekscherm (in de testmodus opent Vox de hoofdpagina niet).");
+        }
+        catch (ActivityNotFoundException) { return ToolResult.Fail("Het zoekscherm van Instellingen kon niet worden geopend."); }
     }
 
     /// <summary>Opens a web address, in Chrome when asked and installed, else in the default browser.</summary>
