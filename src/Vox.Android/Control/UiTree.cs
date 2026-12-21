@@ -114,16 +114,20 @@ public static class UiTree
     /// </summary>
     public static UiItem? Find(IReadOnlyList<UiItem> items, string name)
     {
-        var q = TextNorm.Normalize(name);
+        var q = Symbols(TextNorm.Normalize(name));
         if (q.Length == 0) return null;
         UiItem? Best(Func<string, bool> match) => items
-            .Where(i => match(TextNorm.Normalize(i.Name)))
+            .Where(i => match(Symbols(TextNorm.Normalize(i.Name))))
             .OrderByDescending(i => i.Clickable || i.Editable)
             .FirstOrDefault();
         // Short names ("7", "=") only match exactly: "7" must not find "Regel 7".
         if (q.Length <= 2) return Best(n => n == q);
         return Best(n => n == q) ?? Best(n => n.StartsWith(q, StringComparison.Ordinal)) ?? Best(n => n.Contains(q, StringComparison.Ordinal));
     }
+
+    /// <summary>Calculator signs as a model types them: "x" or "*" for ×, "/" for ÷, "-" for −.</summary>
+    private static string Symbols(string s) =>
+        s.Replace('×', 'x').Replace('*', 'x').Replace('÷', '/').Replace('−', '-').Replace('–', '-');
 
     /// <summary>The node that reacts to a click: the element itself or the nearest clickable parent (a label inside a button).</summary>
     public static AccessibilityNodeInfo? ClickTarget(AccessibilityNodeInfo node)

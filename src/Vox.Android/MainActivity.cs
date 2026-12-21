@@ -1,7 +1,9 @@
 using Android.Content;
 using Android.Provider;
 using Android.Util;
+using Android.Text;
 using Vox.Android.Control;
+using Vox.Android.Session;
 using Vox.Gemini;
 using Vox.Shared;
 
@@ -13,6 +15,8 @@ public class MainActivity : Activity
 {
     private TextView _service = null!;
     private TextView _result = null!;
+    private TextView _keyState = null!;
+    private EditText _key = null!;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -24,6 +28,17 @@ public class MainActivity : Activity
         _service = Text("", 16);
         column.AddView(_service);
         column.AddView(Action("Toegankelijkheid openen", () => StartActivity(new Intent(Settings.ActionAccessibilitySettings))));
+
+        _keyState = Text("", 16);
+        column.AddView(_keyState);
+        _key = new EditText(this) { Hint = "Gemini API-sleutel", InputType = InputTypes.ClassText | InputTypes.TextVariationPassword };
+        column.AddView(_key);
+        column.AddView(Action("Sleutel opslaan", SaveKey));
+        column.AddView(Action("Vox-balk tonen", StartVox));
+        var test = new Switch(this) { Text = "Testmodus: Vox ziet en bedient alleen het testscherm en de rekenmachine", Checked = AndroidSession.Current.TestMode, TextSize = 15 };
+        test.SetPadding(0, 24, 0, 24);
+        test.CheckedChange += (_, e) => AndroidSession.Current.TestMode = e.IsChecked;
+        column.AddView(test);
         column.AddView(Action("Testscherm openen", () => StartActivity(new Intent(this, typeof(TestActivity)))));
         column.AddView(Action("Debugtest zonder AI", RunDebugTest));
         _result = Text(SelfCheck(), 14);
@@ -40,6 +55,25 @@ public class MainActivity : Activity
         _service.Text = VoxAccessibilityService.Instance is null
             ? "Toegankelijkheidsservice: UIT. Zet Vox aan via Instellingen → Toegankelijkheid → Geïnstalleerde apps → Vox."
             : "Toegankelijkheidsservice: aan";
+        _keyState.Text = ApiKeyStore.Has(this) ? "Gemini API-sleutel: opgeslagen (versleuteld)" : "Gemini API-sleutel: nog niet ingevoerd";
+    }
+
+    private void SaveKey()
+    {
+        var key = _key.Text?.Trim() ?? "";
+        if (key.Length < 20) { Toast.MakeText(this, "Dat lijkt geen geldige sleutel.", ToastLength.Short)!.Show(); return; }
+        ApiKeyStore.Save(this, key);
+        _key.Text = "";
+        _keyState.Text = "Gemini API-sleutel: opgeslagen (versleuteld)";
+        Toast.MakeText(this, "Sleutel opgeslagen.", ToastLength.Short)!.Show();
+    }
+
+    private void StartVox()
+    {
+        if (VoxAccessibilityService.Instance is not { } s) { _result.Text = "Zet eerst de toegankelijkheidsservice aan."; return; }
+        if (!ApiKeyStore.Has(this)) { _result.Text = "Voer eerst je Gemini API-sleutel in."; return; }
+        s.ShowOverlay();
+        _result.Text = "De Vox-balk staat bovenin, in de statusbalk. Tik erop om een opdracht te typen.";
     }
 
     /// <summary>The debug button: opens the test screen, taps its buttons via the tree and via coordinates, and shows the result here.</summary>

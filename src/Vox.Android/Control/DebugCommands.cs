@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Android.Content;
 using Android.Graphics;
 using Android.Util;
+using Vox.Android.Session;
 using Vox.Shared;
 
 namespace Vox.Android.Control;
@@ -20,6 +21,20 @@ public static class DebugCommands
 
     public static async Task<string> RunAsync(Context context, string command)
     {
+        // Answers and stopping must work while an "ask" is still running.
+        var quick = command.Trim().Split(' ', 2, StringSplitOptions.TrimEntries);
+        switch (quick[0].ToLowerInvariant())
+        {
+            case "confirm":
+                {
+                    bool yes = quick.Length > 1 && quick[1].StartsWith("j", StringComparison.OrdinalIgnoreCase);
+                    var r = AndroidSession.Current.AnswerConfirm(yes) ? $"bevestiging beantwoord: {(yes ? "ja" : "nee")}" : "er stond geen bevestigingsvraag open";
+                    Say(r); Say("KLAAR"); return r;
+                }
+            case "stop":
+                AndroidSession.Current.Stop();
+                Say("gestopt"); Say("KLAAR"); return "gestopt";
+        }
         await One.WaitAsync().ConfigureAwait(false);
         var summary = new List<string>();
         void Out(string s) { Say(s); summary.Add(s); }
@@ -143,6 +158,17 @@ public static class DebugCommands
                         await Task.Delay(350).ConfigureAwait(false);
                     }
                     break;
+                case "start":
+                    s.ShowOverlay();
+                    Out($"Vox-balk getoond; API-sleutel {(ApiKeyStore.Has(context) ? "aanwezig" : "ONTBREEKT")}");
+                    break;
+                case "hide":
+                    s.HideOverlay();
+                    Out("Vox-balk verborgen");
+                    break;
+                case "ask":
+                    await AskAsync(arg, Out).ConfigureAwait(false);
+                    break;
                 case "bench":
                     await BenchAsync(context, s, int.TryParse(arg, out var n2) ? n2 : 10, Out).ConfigureAwait(false);
                     break;
@@ -182,6 +208,40 @@ public static class DebugCommands
             await Task.Delay(120).ConfigureAwait(false);
         }
         return null;
+    }
+
+    // ================================================================== a request to Gemini (phase 3)
+
+    /// <summary>Sends a typed request through the session and logs what happens until the model's turn is complete.</summary>
+    private static async Task AskAsync(string text, Action<string> outp)
+    {
+        var session = AndroidSession.Current;
+        var done = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new System.Text.StringBuilder();
+        void OnStatus(string st) => Say("status: " + st);
+        void OnText(string t) => answer.Append(t);
+        void OnTurn(string summary) => done.TrySetResult(summary);
+        void OnConfirm(Vox.Shared.ConfirmPrompt? p) { if (p is not null) Say($"BEVESTIGINGSVRAAG: {p.Title} {p.What}"); }
+        session.Status += OnStatus;
+        session.AssistantText += OnText;
+        session.TurnComplete += OnTurn;
+        session.ConfirmChanged += OnConfirm;
+        try
+        {
+            var sw = Stopwatch.StartNew();
+            await session.SendTextAsync(text).ConfigureAwait(false);
+            var finished = await Task.WhenAny(done.Task, Task.Delay(90_000)).ConfigureAwait(false);
+            outp(finished == done.Task ? $"beurt: {done.Task.Result} ({sw.ElapsedMilliseconds} ms)" : "geen einde van de beurt binnen 90 s");
+            outp("Vox zegt: " + answer.ToString().Trim());
+            outp(session.LastLatency);
+        }
+        finally
+        {
+            session.Status -= OnStatus;
+            session.AssistantText -= OnText;
+            session.TurnComplete -= OnTurn;
+            session.ConfirmChanged -= OnConfirm;
+        }
     }
 
     // ================================================================== the benchmark on the test screen

@@ -43,8 +43,20 @@ public sealed class VoxAccessibilityService : AccessibilityService
         _ = Task.Run(() => { try { Apps(); } catch (Exception ex) { Log.Warn(Tag, "Apps lezen mislukt: " + ex.Message); } });
     }
 
+    /// <summary>The Vox bar at the top of the screen (shown when the user starts Vox).</summary>
+    public Session.OverlayBar? Overlay { get; private set; }
+
+    public void ShowOverlay()
+    {
+        Overlay ??= new Session.OverlayBar(this, Session.AndroidSession.Current);
+        Overlay.Show();
+    }
+
+    public void HideOverlay() => Overlay?.Hide();
+
     public override bool OnUnbind(Intent? intent)
     {
+        Overlay?.Hide();
         Instance = null;
         Log.Info(Tag, "Toegankelijkheidsservice losgekoppeld");
         return base.OnUnbind(intent);
