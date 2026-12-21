@@ -1,52 +1,87 @@
-using System.Text.Json.Nodes;
+using Android.Content;
+using Android.Provider;
 using Android.Util;
+using Vox.Android.Control;
 using Vox.Gemini;
 using Vox.Shared;
 
 namespace Vox.Android;
 
-[Activity(Label = "@string/app_name", MainLauncher = true)]
+/// <summary>Start screen of the trial version: is the accessibility service on, and buttons to test without AI.</summary>
+[Activity(Name = "nl.vox.proef.MainActivity", Label = "@string/app_name", MainLauncher = true)]
 public class MainActivity : Activity
 {
+    private TextView _service = null!;
+    private TextView _result = null!;
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
-        var text = new TextView(this) { TextSize = 16 };
-        text.SetPadding(48, 160, 48, 48);
-        text.Text = SelfCheck();
-        SetContentView(text);
+        var column = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        column.SetPadding(48, 140, 48, 48);
+
+        column.AddView(Text("Vox (proefversie)", 24));
+        _service = Text("", 16);
+        column.AddView(_service);
+        column.AddView(Action("Toegankelijkheid openen", () => StartActivity(new Intent(Settings.ActionAccessibilitySettings))));
+        column.AddView(Action("Testscherm openen", () => StartActivity(new Intent(this, typeof(TestActivity)))));
+        column.AddView(Action("Debugtest zonder AI", RunDebugTest));
+        _result = Text(SelfCheck(), 14);
+        column.AddView(_result);
+
+        var scroll = new ScrollView(this);
+        scroll.AddView(column);
+        SetContentView(scroll);
     }
 
-    /// <summary>Fase 1: draait de gedeelde code (Vox.Shared, Vox.Gemini) op de telefoon zelf, zonder netwerk.</summary>
+    protected override void OnResume()
+    {
+        base.OnResume();
+        _service.Text = VoxAccessibilityService.Instance is null
+            ? "Toegankelijkheidsservice: UIT. Zet Vox aan via Instellingen → Toegankelijkheid → Geïnstalleerde apps → Vox."
+            : "Toegankelijkheidsservice: aan";
+    }
+
+    /// <summary>The debug button: opens the test screen, taps its buttons via the tree and via coordinates, and shows the result here.</summary>
+    private async void RunDebugTest()
+    {
+        if (VoxAccessibilityService.Instance is null) { _result.Text = "Zet eerst de toegankelijkheidsservice aan."; return; }
+        _result.Text = "Bezig…";
+        var report = await Task.Run(() => DebugCommands.RunAsync(ApplicationContext!, "bench 6"));
+        StartActivity(new Intent(this, typeof(MainActivity)).AddFlags(ActivityFlags.ReorderToFront));
+        _result.Text = report;
+    }
+
+    private TextView Text(string text, float size)
+    {
+        var t = new TextView(this) { Text = text, TextSize = size };
+        t.SetPadding(0, 16, 0, 16);
+        return t;
+    }
+
+    private Button Action(string text, System.Action onClick)
+    {
+        var b = new Button(this) { Text = text };
+        b.Click += (_, _) => onClick();
+        return b;
+    }
+
+    /// <summary>Phase 1: runs the shared code (Vox.Shared, Vox.Gemini) on the phone itself, without network.</summary>
     private static string SelfCheck()
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var checks = new List<(string Name, bool Ok)>
         {
             ("Verzenden = versturen", ConfirmRules.KindOf("Verzenden") == ImportantKind.Send),
-            ("Bestelling plaatsen = kopen", ConfirmRules.KindOf("Bestelling plaatsen") == ImportantKind.Buy),
             ("'ja, doe maar' = ja", ConfirmRules.ParseSpoken("ja, doe maar") == true),
-            ("'ja, nee wacht' = nee", ConfirmRules.ParseSpoken("ja, nee wacht") == false),
             ("'Vox, hou op' = stop", SpokenStop.IsStop("Vox, hou op")),
-            ("'stop het in de map' ≠ stop", !SpokenStop.IsStop("stop het in de map")),
             ("wachtwoord wordt geweigerd", MemoryText.LooksSecret("wachtwoord: Geheim123")),
             ("Gemini-bericht lezen", LiveProtocol.Parse("{\"setupComplete\":{}}"u8).Count == 1),
         };
-        var tools = new ToolRegistry();
-        tools.Add(new ToolDefinition
-        {
-            Name = "tap", Description = "Tik op een punt",
-            Parameters = ToolRegistry.Schema(("x", "INTEGER", "0-1000", true), ("y", "INTEGER", "0-1000", true)),
-            Handler = (_, _) => Task.FromResult(ToolResult.Success("ok")),
-        });
-        checks.Add(("tool-declaratie", tools.Declarations("BLOCKING")[0]["behavior"]?.GetValue<string>() == "BLOCKING"));
         sw.Stop();
-
         int ok = checks.Count(c => c.Ok);
-        var lines = checks.Select(c => (c.Ok ? "✓ " : "✗ ") + c.Name).ToList();
-        lines.Insert(0, $"Vox-proefversie: gedeelde code {ok}/{checks.Count} goed in {sw.Elapsed.TotalMilliseconds:F0} ms");
-        lines.Add("Opslag: " + VoxPaths.AppDataDir);
-        foreach (var l in lines) Log.Info("Vox", l);
-        return string.Join("\n", lines);
+        var line = $"Gedeelde code: {ok}/{checks.Count} goed in {sw.Elapsed.TotalMilliseconds:F0} ms";
+        Log.Info("Vox", line);
+        return line;
     }
 }

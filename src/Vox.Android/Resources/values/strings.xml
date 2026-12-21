@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">Vox.Android</string>
-    <string name="app_text">Hello, Android!</string>
+    <string name="app_name">Vox</string>
+    <string name="accessibility_description">Vox leest het scherm en tikt, veegt en typt voor je als je dat vraagt. Vox typt nooit wachtwoorden of betaalgegevens en vraagt eerst bevestiging voor versturen, verwijderen en betalen.</string>
 </resources>
