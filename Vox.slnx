@@ -5,6 +5,7 @@
     <Project Path="src/Vox.Automation/Vox.Automation.csproj" />
     <Project Path="src/Vox.Core/Vox.Core.csproj" />
     <Project Path="src/Vox.Gemini/Vox.Gemini.csproj" />
+    <Project Path="src/Vox.Shared/Vox.Shared.csproj" />
     <Project Path="src/Vox.Vision/Vox.Vision.csproj" />
   </Folder>
   <Folder Name="/tests/">

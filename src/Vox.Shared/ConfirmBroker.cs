@@ -1,6 +1,4 @@
-using Vox.Core.Tools;
-
-namespace Vox.Core;
+namespace Vox.Shared;
 
 /// <summary>What the confirmation popup shows.</summary>
 /// <param name="Voice">The user can also answer by voice ("ja"/"nee"): Gemini Live hears and transcribes them.</param>
@@ -68,7 +66,7 @@ public sealed class ConfirmBroker
             _heard += text;
             all = _heard;
         }
-        var answer = ConfirmGate.ParseSpoken(all);
+        var answer = ConfirmRules.ParseSpoken(all);
         if (answer is { } yes && Answer(yes)) return yes;
         return null;
     }

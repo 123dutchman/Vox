@@ -2,4 +2,7 @@
   <ItemGroup>
     <PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vox.Shared\Vox.Shared.csproj" />
+  </ItemGroup>
 </Project>

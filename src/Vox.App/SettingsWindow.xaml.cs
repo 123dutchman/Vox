@@ -139,7 +139,7 @@ public partial class SettingsWindow : Window
 
     private void UpdateMemoryStatus()
     {
-        int n = Vox.Core.Memory.GlobalMemory.Shared.Count;
+        int n = Vox.Shared.GlobalMemory.Shared.Count;
         MemoryStatus.Text = n == 0 ? "Nog niets onthouden." : $"{n} dingen onthouden.";
         MemoryClearButton.IsEnabled = n > 0;
     }
@@ -147,12 +147,12 @@ public partial class SettingsWindow : Window
     /// <summary>Shows what Vox remembers, as readable text in Notepad.</summary>
     private void ShowMemory()
     {
-        var notes = Vox.Core.Memory.GlobalMemory.Shared.All;
+        var notes = Vox.Shared.GlobalMemory.Shared.All;
         var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Vox-geheugen.txt");
         var lines = new List<string>
         {
             "Wat Vox onthoudt (" + notes.Count + " dingen). Dit is een kopie om te lezen; aanpassen kan door Vox te vragen iets te vergeten of opnieuw vast te leggen.",
-            "Opgeslagen in: " + Vox.Core.Memory.GlobalMemory.Shared.FilePath,
+            "Opgeslagen in: " + Vox.Shared.GlobalMemory.Shared.FilePath,
             "",
         };
         foreach (var g in notes.GroupBy(n => n.About.Length == 0 ? "Algemeen" : n.About).OrderBy(g => g.Key))
@@ -168,10 +168,10 @@ public partial class SettingsWindow : Window
 
     private void ClearMemory()
     {
-        var n = Vox.Core.Memory.GlobalMemory.Shared.Count;
+        var n = Vox.Shared.GlobalMemory.Shared.Count;
         if (MessageBox.Show(this, $"Alles wat Vox onthouden heeft ({n} dingen) wissen? Dit kan niet ongedaan worden gemaakt.", "Vox",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        Vox.Core.Memory.GlobalMemory.Shared.Clear();
+        Vox.Shared.GlobalMemory.Shared.Clear();
         UpdateMemoryStatus();
     }
 

@@ -9,8 +9,10 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="Vox.Shared" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Vox.Shared\Vox.Shared.csproj" />
     <ProjectReference Include="..\..\src\Vox.Core\Vox.Core.csproj" />
     <ProjectReference Include="..\..\src\Vox.Gemini\Vox.Gemini.csproj" />
     <ProjectReference Include="..\..\src\Vox.Audio\Vox.Audio.csproj" />

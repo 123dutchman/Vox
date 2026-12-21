@@ -241,15 +241,7 @@ public static class WindowManager
         return 0;
     }
 
-    public static string Normalize(string s)
-    {
-        var d = s.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
-        var sb = new StringBuilder(d.Length);
-        foreach (var c in d)
-            if (CharUnicodeInfo.GetUnicodeCategory(c) is not (UnicodeCategory.NonSpacingMark or UnicodeCategory.Format) && c is not ('\'' or '’' or '‘'))
-                sb.Append(c);
-        return sb.ToString().Normalize(NormalizationForm.FormC);
-    }
+    public static string Normalize(string s) => Vox.Shared.TextNorm.Normalize(s);
 
     /// <summary>True when the focused control of the foreground window is a classic password box.</summary>
     public static bool FocusIsPasswordField()

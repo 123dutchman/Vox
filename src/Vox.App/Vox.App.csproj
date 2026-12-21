@@ -12,6 +12,7 @@
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+    <Using Include="Vox.Shared" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Vox.Core\Vox.Core.csproj" />

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Code die Windows en Android delen: geen Windows-API's (zie PLAN-ANDROID.md) -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <SupportedOSPlatformVersion></SupportedOSPlatformVersion>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <RootNamespace>Vox.Shared</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Vox.Core" />
+    <InternalsVisibleTo Include="Vox.Tests" />
+    <InternalsVisibleTo Include="Vox.Android" />
+  </ItemGroup>
+</Project>

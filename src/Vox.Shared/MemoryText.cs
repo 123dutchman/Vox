@@ -1,7 +1,6 @@
 using System.Text.RegularExpressions;
-using Vox.Automation;
 
-namespace Vox.Core.Memory;
+namespace Vox.Shared;
 
 /// <summary>Simple, fast text matching for the memory: accent- and case-insensitive words, no outside service.</summary>
 public static class MemoryText
@@ -14,7 +13,7 @@ public static class MemoryText
 
     private static readonly Regex Split = new(@"[^\p{L}\p{N}]+", RegexOptions.Compiled);
 
-    public static string Norm(string? s) => string.IsNullOrEmpty(s) ? "" : WindowManager.Normalize(s);
+    public static string Norm(string? s) => string.IsNullOrEmpty(s) ? "" : TextNorm.Normalize(s);
 
     /// <summary>The meaningful words of a text, normalised.</summary>
     public static List<string> Tokens(string? s) =>

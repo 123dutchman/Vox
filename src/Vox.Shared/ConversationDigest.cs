@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 
-namespace Vox.Core;
+namespace Vox.Shared;
 
 /// <summary>
 /// A compact record of the conversation, for when Vox starts a fresh conversation with the model (the old one grew too

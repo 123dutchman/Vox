@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace Vox.Core;
+namespace Vox.Shared;
 
 /// <summary>Small asynchronous file logger: %APPDATA%\Vox\logs\vox-yyyyMMdd.log.</summary>
 public static class VoxLog
@@ -8,7 +8,7 @@ public static class VoxLog
     private static readonly BlockingCollection<string> Queue = new(new ConcurrentQueue<string>(), 10_000);
     private static readonly Thread Writer;
 
-    public static string LogDir { get; } = Path.Combine(VoxSettings.AppDataDir, "logs");
+    public static string LogDir { get; } = Path.Combine(VoxPaths.AppDataDir, "logs");
 
     static VoxLog()
     {

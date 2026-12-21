@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Vox.Automation;
 using Vox.Vision;
-using static Vox.Core.Tools.ToolRegistry;
+using static Vox.Shared.ToolRegistry;
 
 namespace Vox.Core.Tools;
 

@@ -11,14 +11,14 @@ public class CustomInstructionsTests
     {
         var s = new VoxSettings { CustomInstructions = "   " };
         Assert.Equal("", VoxSession.CustomGuide(s));
-        Assert.DoesNotContain("EIGEN INSTRUCTIES", VoxSession.BuildConfig(s, new Vox.Core.Tools.ToolRegistry(), null, false).SystemInstruction);
+        Assert.DoesNotContain("EIGEN INSTRUCTIES", VoxSession.BuildConfig(s, new Vox.Shared.ToolRegistry(), null, false).SystemInstruction);
     }
 
     [Fact]
     public void Own_instructions_come_last_for_the_conversation_model()
     {
         var s = new VoxSettings { CustomInstructions = Mine };
-        var system = VoxSession.BuildConfig(s, new Vox.Core.Tools.ToolRegistry(), null, false).SystemInstruction!;
+        var system = VoxSession.BuildConfig(s, new Vox.Shared.ToolRegistry(), null, false).SystemInstruction!;
         Assert.EndsWith(Mine, system);
         Assert.Contains("open_url en select_tab", system);
         Assert.Contains("veiligheidsregels blijven gelden", system);

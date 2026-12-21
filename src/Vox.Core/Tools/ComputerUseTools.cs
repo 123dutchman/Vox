@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using Vox.Core.ComputerUse;
 using Vox.Gemini;
-using static Vox.Core.Tools.ToolRegistry;
+using static Vox.Shared.ToolRegistry;
 
 namespace Vox.Core.Tools;
 

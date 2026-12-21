@@ -1,7 +1,4 @@
-using Vox.Automation;
-using Vox.Core.Tools;
-
-namespace Vox.Core;
+namespace Vox.Shared;
 
 /// <summary>
 /// Hears "stop" in the user's transcribed speech. With "Uitvoeren terwijl ik praat" talking no longer cuts Gemini off,
@@ -49,7 +46,7 @@ public sealed class SpokenStop
     public static bool IsStop(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return false;
-        var words = ConfirmGate.Words(WindowManager.Normalize(text));
+        var words = TextNorm.Words(TextNorm.Normalize(text));
         if (words.Count == 0 || words.Count > 6) return false;
         var core = words.Where(w => !Fillers.Contains(w)).ToList();
         return core.Count > 0 && Phrases.Contains(string.Join(" ", core));

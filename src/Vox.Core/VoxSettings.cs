@@ -187,15 +187,7 @@ public sealed class VoxSettings
 
     // ------------------------------------------------------------------ storage
 
-    public static string AppDataDir
-    {
-        get
-        {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Vox");
-            Directory.CreateDirectory(dir);
-            return dir;
-        }
-    }
+    public static string AppDataDir => VoxPaths.AppDataDir;
 
     private static string SettingsPath => Path.Combine(AppDataDir, "settings.json");
     private static string KeyPath => Path.Combine(AppDataDir, "apikey.bin");

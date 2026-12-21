@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Vox.Core.Tools;
+namespace Vox.Shared;
 
 public sealed record ToolResult(bool Ok, string Message, JsonObject? Data = null)
 {

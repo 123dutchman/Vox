@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Vox.Core.Memory;
+namespace Vox.Shared;
 
 /// <summary>One thing Vox learned and keeps across sessions.</summary>
 public sealed class MemoryNote
@@ -44,7 +44,7 @@ public sealed class GlobalMemory
     }
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.Never };
-    private static readonly Lazy<GlobalMemory> SharedLazy = new(() => new GlobalMemory(Path.Combine(VoxSettings.AppDataDir, "memory.json")));
+    private static readonly Lazy<GlobalMemory> SharedLazy = new(() => new GlobalMemory(Path.Combine(VoxPaths.AppDataDir, "memory.json")));
 
     public static GlobalMemory Shared => SharedLazy.Value;
 
