@@ -86,6 +86,8 @@ public static class UiTools
                     // A name that only matches the whole page (e.g. the app's title) would click its centre: never useful.
                     return ToolResult.Fail($"Geen knop of link '{Str(a, "name")}' gevonden; alleen het hele document '{e.Name}'. Deze app heeft geen klikbare elementen voor Vox (bijv. een canvas): gebruik click_at op het schermbeeld, of computer_use_task voor een taak met meerdere stappen.");
                 var button = Str(a, "button").Equals("right", StringComparison.OrdinalIgnoreCase) ? MouseButton.Right : MouseButton.Left;
+                // Sending, saving, deleting, buying: the user confirms in Vox' popup first.
+                if (button == MouseButton.Left && await ConfirmGate.CheckElementAsync(e, ct).ConfigureAwait(false) is { } denied) return denied;
                 var result = await uia.ClickAsync(e, button, Bool(a, "double") ? 2 : 1, ct).ConfigureAwait(false);
                 return ToolResult.Success($"{Label(e)}: {result}", Alternatives(alternatives));
             },
@@ -111,7 +113,17 @@ public static class UiTools
                 var (e, _, fail) = await ResolveAsync(uia, a, preferTextInput: true, ct).ConfigureAwait(false);
                 if (e is null) return fail!;
                 if (!e.IsTextInput && !e.IsDocument) return ToolResult.Fail($"{Label(e)} is geen invoerveld. Kies een invoerveld uit get_ui_elements.");
-                var result = await uia.SetTextAsync(e, text, Bool(a, "press_enter"), ct).ConfigureAwait(false);
+                bool enter = Bool(a, "press_enter");
+                // Enter that sends (a chat) or saves: fill in first, so the user sees what goes out, then ask.
+                var important = enter ? ConfirmGate.EnterIn(e) : null;
+                var result = await uia.SetTextAsync(e, text, enter && important is null, ct).ConfigureAwait(false);
+                if (important is not null)
+                {
+                    if (await ConfirmGate.ConfirmAsync(important, ct).ConfigureAwait(false) is { } denied)
+                        return ToolResult.Fail($"{Label(e)} is ingevuld, maar Enter is niet ingedrukt. " + denied.Message);
+                    KeyboardInput.PressKey(KeyParser.VK_RETURN);
+                    result = result.TrimEnd('.') + "; na bevestiging op Enter gedrukt.";
+                }
                 return ToolResult.Success($"{Label(e)}: {result}");
             },
         });
@@ -236,6 +248,7 @@ public static class UiTools
                 if (ScreenFreshness.Check() is { } unseen) return unseen;
                 if (!Bool(a, "other_window") && PointerGuard.StaleFrame(frame) is { } stale) return stale;
                 var button = Str(a, "button").Equals("right", StringComparison.OrdinalIgnoreCase) ? MouseButton.Right : MouseButton.Left;
+                if (button == MouseButton.Left && await ConfirmGate.CheckPointAsync(p.Value, ct).ConfigureAwait(false) is { } denied) return denied;
                 if (await PointerGuard.RunAsync([[p.Value]], frame, Bool(a, "other_window"), "geklikt",
                         () => MouseInput.ClickAsync(p.Value, button, Bool(a, "double") ? 2 : 1, ct)).ConfigureAwait(false) is { } outside) return outside;
                 return ToolResult.Success($"Geklikt op {Int(a, "x", 0)},{Int(a, "y", 0)}.");

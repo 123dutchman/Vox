@@ -6,6 +6,8 @@ using Vox.Gemini;
 
 namespace Vox.Tests;
 
+// Makes a VoxSession, which sets the shared confirmation popup (ConfirmGate): not at the same time as ConfirmTests.
+[Collection(ConfirmGateCollection.Name)]
 public class CommandSettingTests
 {
     private static readonly string[] Commands = ["open_app", "open_url", "focus_window", "seek_video"];

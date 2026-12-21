@@ -52,6 +52,7 @@ public partial class SettingsWindow : Window
         SelectByTag(TextMethodBox, settings.TextInputMethod);
         VerboseLogBox.IsChecked = settings.VerboseProtocolLog;
         ComputerControlBox.IsChecked = settings.EnableComputerControl;
+        ConfirmActionsBox.IsChecked = settings.ConfirmImportantActions;
         OnlyRequestsBox.IsChecked = settings.OnlyRespondToRequests;
         AllowCommandsBox.IsChecked = settings.AllowCommands;
         WebSearchBox.IsChecked = settings.AllowWebSearch;
@@ -363,6 +364,7 @@ public partial class SettingsWindow : Window
         s.TextInputMethod = TagOf(TextMethodBox);
         s.VerboseProtocolLog = VerboseLogBox.IsChecked == true;
         s.EnableComputerControl = ComputerControlBox.IsChecked == true;
+        s.ConfirmImportantActions = ConfirmActionsBox.IsChecked == true;
         s.OnlyRespondToRequests = OnlyRequestsBox.IsChecked == true;
         s.AllowCommands = AllowCommandsBox.IsChecked == true;
         s.AllowWebSearch = WebSearchBox.IsChecked == true;

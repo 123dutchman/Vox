@@ -15,6 +15,9 @@ public sealed record ToolActivity(string Id, string Name, string Display)
     public long DurationMs { get; init; }
 }
 
+/// <summary>The result of a call the model stopped waiting for (see <see cref="ToolExecutor.Detached"/>).</summary>
+public sealed record DetachedResult(string Name, string Display, bool Ok, string Message, byte[]? Image);
+
 /// <summary>
 /// Runs tool calls strictly one after another, in the order the model sent them
 /// (so "open Kladblok" always finishes before "type hello"). Supports cancellation by the
@@ -31,6 +34,10 @@ public sealed class ToolExecutor : IDisposable
         private int _responded;
         public long EnqueuedAt { get; } = Stopwatch.GetTimestamp();
         public bool IsBackground { get; set; }
+        /// <summary>The call waits for the user's answer in the confirmation popup.</summary>
+        public volatile bool Confirming;
+        /// <summary>The server cancelled the call while the popup was open: the result goes back as a message instead.</summary>
+        public volatile bool Detached;
         public bool TryMarkResponded() => Interlocked.Exchange(ref _responded, 1) == 0;
     }
 
@@ -49,6 +56,11 @@ public sealed class ToolExecutor : IDisposable
 
     public event Action<ToolActivity>? Started;
     public event Action<ToolActivity>? Finished;
+    /// <summary>
+    /// A call the server cancelled while the user was answering the popup (Gemini cancels pending calls when the
+    /// user starts talking, e.g. "ja"): the model no longer waits for its result, so the session tells it in a message.
+    /// </summary>
+    public event Action<DetachedResult>? Detached;
 
     /// <param name="context">Extra state added to every response (e.g. the active window); may return null.</param>
     public ToolExecutor(ToolRegistry registry, Func<JsonObject?> context)
@@ -88,6 +100,13 @@ public sealed class ToolExecutor : IDisposable
             if (_jobs.TryGetValue(id, out var job) && !job.IsBackground) // a background task is stopped explicitly, not by talking
             {
                 job.TryMarkResponded();
+                if (job.Confirming)
+                {
+                    // The user is answering the popup (perhaps by saying "ja"): that answer decides, not the barge-in.
+                    job.Detached = true;
+                    VoxLog.Write($"Tool {job.Call.Name}: geannuleerd door de server tijdens de bevestiging; het antwoord van de gebruiker beslist");
+                    continue;
+                }
                 job.Cts.Cancel();
             }
     }
@@ -235,6 +254,7 @@ public sealed class ToolExecutor : IDisposable
         var frontBefore = job.IsBackground ? IntPtr.Zero : FrontWindow();
         var dialog = _newDialog;
         if (dialog is not null && DialogSafe.Contains(call.Name)) _newDialog = dialog = null;
+        ConfirmGate.Budget.Value = new ToolBudget(timeout, tool.Timeout, on => job.Confirming = on);
         try
         {
             result = dialog is not null
@@ -301,6 +321,11 @@ public sealed class ToolExecutor : IDisposable
         {
             try { if (hint() is { } h) { response["geheugen"] = h; VoxLog.Write("Geheugen-hint: " + h); } }
             catch (Exception ex) { VoxLog.Write("Geheugen-hint mislukt: " + ex.Message); }
+        }
+        if (job.Detached)
+        {
+            try { Detached?.Invoke(new DetachedResult(call.Name, display, result.Ok, result.Message, image)); }
+            catch (Exception ex) { VoxLog.Write("Resultaat na bevestiging melden mislukt: " + ex.Message); }
         }
         RespondOnce(job, response, image);
         if (failed) Interlocked.Exchange(ref _failEnd, Stopwatch.GetTimestamp());

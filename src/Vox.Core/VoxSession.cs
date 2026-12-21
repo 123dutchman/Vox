@@ -210,6 +210,10 @@ public sealed class VoxSession : IAsyncDisposable
         ScreenFreshness.LastLookWindow = () => _settings.ScreenSharing == ScreenSharing.Off ? IntPtr.Zero : _screen.LastLookWindow;
         ScreenFreshness.Reset();
         _uia.PreferMouse = !_settings.AllowCommands;
+        _ask = (action, ct) => _confirm.AskAsync(action, VoiceAnswers, ConfirmGate.AnswerTimeout, ct);
+        _confirm.Changed += p => { ConfirmationPrompt?.Invoke(p); UpdateStatus(); };
+        ApplyConfirmGate();
+        _executor.Detached += d => _ = ReportDetachedAsync(d);
         _executor.Started += a => { ToolStarted?.Invoke(a); UpdateStatus(); };
         _executor.Finished += a =>
         {
@@ -220,6 +224,54 @@ public sealed class VoxSession : IAsyncDisposable
         _statusTimer = new Timer(_ => { TrackUserWindow(); UpdateStatus(); }, null, 100, 100);
         _computerUse.CreateChatGptAgent = CreateChatGptAgent;
         _computerUse.CreateClaudeAgent = CreateClaudeAgent;
+    }
+
+    // ================================================================== confirmation popup
+
+    private readonly ConfirmBroker _confirm = new();
+    private readonly Func<ImportantAction, CancellationToken, Task<bool>> _ask;
+
+    /// <summary>The confirmation popup should show this question (Enter = yes, Esc = no), or close (null).</summary>
+    public event Action<ConfirmPrompt?>? ConfirmationPrompt;
+
+    /// <summary>The user answered the popup (Enter/Esc or a button).</summary>
+    public void AnswerConfirmation(bool yes)
+    {
+        if (_confirm.Answer(yes)) VoxLog.Write($"Bevestigingspopup: {(yes ? "bevestigd" : "geannuleerd")}");
+    }
+
+    /// <summary>Gemini Live transcribes what the user says, so "ja" and "nee" can answer the popup.</summary>
+    private bool VoiceAnswers => _settings.InputProvider == AiProvider.Gemini && _settings.ListeningMode != ListeningMode.Off;
+
+    private void ApplyConfirmGate()
+    {
+        ConfirmGate.Uia = _uia;
+        ConfirmGate.Ask = _settings.ConfirmImportantActions && _settings.EnableComputerControl ? _ask : null;
+        ConfirmGate.ResetGrants();
+    }
+
+    /// <summary>
+    /// The model stopped waiting for a call while the user answered the popup (Gemini cancels pending calls when the
+    /// user starts talking): tell it what happened, so it does not plan without knowing.
+    /// </summary>
+    private async Task ReportDetachedAsync(DetachedResult d)
+    {
+        try
+        {
+            if (_readyClient is not { IsOpen: true } client || client != _client) return;
+            if (d.Image is { } jpeg)
+            {
+                client.SendImage(jpeg);
+                await Task.Delay(FrameSettleTime).ConfigureAwait(false);
+            }
+            var text = d.Ok
+                ? $"[Vox, niet van de gebruiker] De gebruiker heeft in de bevestigingspopup ja gezegd; uitgevoerd: {d.Display}. Resultaat: {d.Message} Ga verder met de opdracht als er nog iets moet gebeuren, anders zeg je kort dat het gelukt is."
+                : $"[Vox, niet van de gebruiker] Niet uitgevoerd: {d.Display}. {d.Message}";
+            VoxLog.Write("Resultaat na bevestiging als bericht naar het model: " + (d.Ok ? "uitgevoerd" : "niet uitgevoerd"));
+            client.SendText(text, _settings.TextInputMethod == "clientContent");
+            BeginTurn(TurnSource.Check);
+        }
+        catch (Exception ex) { VoxLog.Write("Resultaat na bevestiging melden mislukt: " + ex.Message); }
     }
 
     /// <summary>Memory for an executor: a short hint after actions, and learning which programs have findable buttons.</summary>
@@ -233,6 +285,13 @@ public sealed class VoxSession : IAsyncDisposable
         };
     }
 
+    /// <summary>What the background-task model (ChatGPT or Claude) is told.</summary>
+    private static string AgentInstructions(VoxSettings s)
+    {
+        var instructions = ChatGptComputerUseAgent.Guide + "\n\n" + DirectGuide(s) + "\n\n" + VisionTools.Guide + (s.EnableMemory ? "\n\n" + MemoryTools.Guide : "");
+        return s.ConfirmImportantActions ? ConfirmGate.Adjust(instructions) : instructions;
+    }
+
     /// <summary>"Besturing: Claude": a background task that Claude works through with Vox's own tools and guards.</summary>
     private IComputerUseAgent CreateClaudeAgent(VoxSettings s)
     {
@@ -242,7 +301,7 @@ public sealed class VoxSession : IAsyncDisposable
         var executor = new ToolExecutor(_tools, ComputerTools.ActiveWindowContext) { AfterTool = AfterToolAsync, Allowed = allowed };
         executor.Finished += a => ToolFinished?.Invoke(a);
         WireMemory(executor);
-        var instructions = ChatGptComputerUseAgent.Guide + "\n\n" + DirectGuide(s) + "\n\n" + VisionTools.Guide + (s.EnableMemory ? "\n\n" + MemoryTools.Guide : "");
+        var instructions = AgentInstructions(s);
         Func<CancellationToken, Task<byte[]?>> screenshot = async ct =>
         {
             var frame = await _screen.CaptureAsync(onlyIfChanged: false, ct).ConfigureAwait(false);
@@ -267,7 +326,7 @@ public sealed class VoxSession : IAsyncDisposable
         var executor = new ToolExecutor(_tools, ComputerTools.ActiveWindowContext) { AfterTool = AfterToolAsync, Allowed = allowed };
         executor.Finished += a => ToolFinished?.Invoke(a);
         WireMemory(executor);
-        var instructions = ChatGptComputerUseAgent.Guide + "\n\n" + DirectGuide(s) + "\n\n" + VisionTools.Guide + (s.EnableMemory ? "\n\n" + MemoryTools.Guide : "");
+        var instructions = AgentInstructions(s);
         return new ChatGptComputerUseAgent(CodexAppServer.Shared, s.ChatGptModel, instructions,
             CodexAppServer.DynamicTools(_tools.Declarations(null, allowed)), executor, s.AllowWebSearch, async ct =>
             {
@@ -323,6 +382,7 @@ public sealed class VoxSession : IAsyncDisposable
                               || settings.ClaudeAccess != _settings.ClaudeAccess
                               || settings.ClaudeAccount != _settings.ClaudeAccount
                               || settings.EnableMemory != _settings.EnableMemory
+                              || settings.ConfirmImportantActions != _settings.ConfirmImportantActions
                               || apiKey != _apiKey
                               || claudeKey != _claudeKey;
         bool micChanged = settings.EchoCancellation != _settings.EchoCancellation
@@ -333,6 +393,7 @@ public sealed class VoxSession : IAsyncDisposable
         _claudeKey = claudeKey;
         _apiKey = apiKey;
         _uia.PreferMouse = !_settings.AllowCommands;
+        ApplyConfirmGate();
         _autoReconnectBlocked = false;
         _lastError = null;
         ApplyVisionSettings();
@@ -347,6 +408,8 @@ public sealed class VoxSession : IAsyncDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        if (ConfirmGate.Ask == _ask) ConfirmGate.Ask = null;
+        _confirm.Answer(false);
         await _statusTimer.DisposeAsync().ConfigureAwait(false);
         _computerUse.Dispose();
         _executor.Dispose();
@@ -806,7 +869,7 @@ public sealed class VoxSession : IAsyncDisposable
     /// Vox is working on the screen: a tool runs, the model is between two steps of a task, or a background task runs.
     /// Then a clear mouse movement of the user means "stop, I take over". Cheap: called for every mouse event.
     /// </summary>
-    public bool IsWorkingOnScreen => _settings.StopOnMouseMove && !_confirmPending && (_executor.IsBusy || _toolTurn || _computerUse.IsWorking);
+    public bool IsWorkingOnScreen => _settings.StopOnMouseMove && !_confirmPending && !_confirm.IsPending && (_executor.IsBusy || _toolTurn || _computerUse.IsWorking);
 
     /// <summary>The user clearly moved the mouse while Vox worked: stop the task, but keep listening as it was.</summary>
     public void StopForMouse()
@@ -815,6 +878,7 @@ public sealed class VoxSession : IAsyncDisposable
         VoxLog.Write("Gestopt: de gebruiker bewoog de muis tijdens het werk");
         _toolTurn = false;
         _player?.Clear();
+        ConfirmGate.ResetGrants(); // (never while the popup is open: then the mouse is the user's)
         _computerUse.Stop();
         _executor.CancelAll("De gebruiker pakte de muis (duidelijke muisbeweging) en heeft Vox daarmee gestopt. Stop met de huidige taak, doe niets meer en wacht op een nieuwe opdracht.");
         lock (_sync)
@@ -835,8 +899,10 @@ public sealed class VoxSession : IAsyncDisposable
         SetForwarding(false, sendStreamEnd: false);
         if (_settings.ListeningMode == ListeningMode.On) StopMic();
         _player?.Clear();
+        ConfirmGate.ResetGrants();
         _computerUse.Stop();
         _executor.CancelAll("De gebruiker heeft op de noodstop gedrukt. Stop met de huidige taak en wacht op een nieuwe opdracht.");
+        _confirm.Answer(false); // a popup of a step that was not cancelled above (e.g. a background task's own executor)
         lock (_sync)
         {
             if (_modelGenerating) _suppressTurn = true;
@@ -936,8 +1002,13 @@ public sealed class VoxSession : IAsyncDisposable
     /// <param name="webSearch">The model may search the web; null: as in the settings.</param>
     internal static string ControlGuide(VoxSettings s, bool? webSearch = null)
     {
-        bool search = webSearch ?? s.AllowWebSearch;
         if (!s.EnableComputerControl) return ComputerTools.DisabledGuide;
+        var guide = ControlGuideCore(s, webSearch ?? s.AllowWebSearch);
+        return s.ConfirmImportantActions ? ConfirmGate.Adjust(guide) : guide;
+    }
+
+    private static string ControlGuideCore(VoxSettings s, bool search)
+    {
         if (Delegates(s))
             return DelegateGuide(s) + (search && s.ControlProvider == AiProvider.Gemini ? "\n" + DelegateSearchGuide.TrimEnd() : "")
                 + (search ? "\n\n" + ComputerTools.WebSearchGuide : "");
@@ -1113,6 +1184,12 @@ public sealed class VoxSession : IAsyncDisposable
 
             case InputTranscriptEvent it:
                 UserSpeech?.Invoke(it.Text);
+                // "ja" / "nee" answers the confirmation popup (Gemini transcribes the user's real words).
+                if (client is LiveClient && _confirm.IsPending && _confirm.Heard(it.Text) is { } spoken)
+                {
+                    VoxLog.Write($"Bevestigingspopup: gesproken {(spoken ? "ja" : "nee")} (\"{it.Text.Trim()}\")");
+                    Info?.Invoke(spoken ? "Bevestigd." : "Geannuleerd.");
+                }
                 lock (_sync)
                 {
                     if (!_awaitingResponse && _turnSource != TurnSource.PushToTalk)

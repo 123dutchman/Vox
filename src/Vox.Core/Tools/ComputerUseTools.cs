@@ -143,6 +143,40 @@ public sealed class ComputerUseTools : IDisposable
         }
         finally { lock (_sync) if (_run == linked) _run = null; }
 
+        // With Vox' own confirmation popup the task asks the user directly (Enter/Esc, or "ja"/"nee"), for every
+        // model alike, instead of through the conversation model.
+        while (result.Outcome == ComputerUseOutcome.NeedsConfirmation && ConfirmGate.Active && agent.IsPaused)
+        {
+            VoxLog.Write($"Computer Use vraagt bevestiging via de popup: {result.Message}");
+            bool yes;
+            try
+            {
+                lock (_sync) _run = linked;
+                yes = await AskAsync(result.Message, linked.Token).ConfigureAwait(false);
+                linked.Token.ThrowIfCancellationRequested(); // stopped while asking: not a refusal
+                if (yes) ConfirmGate.GrantAll(ConfirmGate.GrantWindow * 4); // the step itself must not ask a second time
+                result = await agent.ContinueAsync(yes, linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                Clear(agent);
+                return ToolResult.Fail("De achtergrondtaak is gestopt.");
+            }
+            catch (Exception ex)
+            {
+                VoxLog.Write("Computer Use fout: " + ex);
+                Clear(agent);
+                return ToolResult.Fail("De achtergrondtaak ging mis: " + ex.Message);
+            }
+            finally { lock (_sync) if (_run == linked) _run = null; }
+            if (!yes)
+            {
+                Clear(agent);
+                return ToolResult.Fail("Niet uitgevoerd: de gebruiker weigerde de stap in de bevestigingspopup van Vox; de taak is gestopt. Doe het niet opnieuw. Zeg kort dat het geannuleerd is.",
+                    new JsonObject { ["status"] = "stopped" });
+            }
+        }
+
         VoxLog.Write($"Computer Use {result.Outcome} na {result.Steps} stappen, {result.ElapsedMs / 1000.0:0.0} s: {result.Message}");
         var data = new JsonObject { ["status"] = result.Outcome.ToString().ToLowerInvariant(), ["steps"] = result.Steps, ["seconds"] = Math.Round(result.ElapsedMs / 1000.0, 1) };
         switch (result.Outcome)
@@ -159,6 +193,10 @@ public sealed class ComputerUseTools : IDisposable
                 return ToolResult.Fail(result.Message, data);
         }
     }
+
+    private static Task<bool> AskAsync(string question, CancellationToken ct) => ConfirmGate.Ask is { } ask
+        ? ask(new ImportantAction(ConfirmGate.KindIn(question) ?? ImportantKind.Other, question), ct)
+        : Task.FromResult(false);
 
     /// <summary>Stops a running or paused task. True when there was one.</summary>
     public bool Stop()

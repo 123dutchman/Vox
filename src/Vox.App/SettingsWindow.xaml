@@ -124,6 +124,8 @@
                 <TextBlock Style="{StaticResource Section}" Text="Computerbediening" />
                 <CheckBox x:Name="OnlyRequestsBox" Margin="0,12,0,0" Content="Alleen reageren op opdrachten voor Vox (niet op gesprekken met anderen)" />
                 <CheckBox x:Name="ComputerControlBox" Margin="0,12,0,0" Content="Vox mag de computer bedienen (klikken en typen)" />
+                <CheckBox x:Name="ConfirmActionsBox" Margin="0,8,0,0" Content="Bevestiging vragen voor versturen, opslaan, verwijderen, kopen en betalen" />
+                <TextBlock Margin="24,2,0,0" TextWrapping="Wrap" Opacity="0.6" FontSize="12" Text="Er verschijnt een popup: Enter bevestigt, Esc annuleert. Met Gemini kun je ook &quot;ja&quot; of &quot;nee&quot; zeggen. Geldt voor alle modellen, ook voor taken op de achtergrond." />
                 <CheckBox x:Name="AllowCommandsBox" Margin="0,8,0,0" Content="Snelle commando's: programma's, websites en vensters direct openen" />
                 <TextBlock Margin="24,2,0,0" TextWrapping="Wrap" Opacity="0.6" FontSize="12" Text="Uit: Vox werkt alleen met de muis en het toetsenbord, zoals jij (bijv. via Start of de adresbalk). Dat is iets trager." />
                 <TextBlock Style="{StaticResource Label}" Text="Model voor lastige taken op de achtergrond (Computer Use)" />
