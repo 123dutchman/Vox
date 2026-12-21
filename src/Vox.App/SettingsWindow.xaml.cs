@@ -25,6 +25,7 @@ public partial class SettingsWindow : Window
         _hasExistingKey = !string.IsNullOrEmpty(ApiKey);
 
         Intro.Visibility = firstRun ? Visibility.Visible : Visibility.Collapsed;
+        if (firstRun) Tabs.SelectedItem = AiTab; // the Gemini key is the first thing to fill in
         if (VoxSettings.ApiKeyFromEnvironment)
             ApiKeyHint.Text = "De key komt nu uit de omgevingsvariabele GEMINI_API_KEY. Die heeft voorrang op een opgeslagen key.";
         else if (!_hasExistingKey)
@@ -49,6 +50,7 @@ public partial class SettingsWindow : Window
         DebugMessagesBox.IsChecked = settings.ShowDebugMessages;
         StopOnMouseBox.IsChecked = settings.StopOnMouseMove;
         SystemPromptBox.Text = settings.SystemPrompt;
+        CustomInstructionsBox.Text = settings.CustomInstructions;
         SelectByTag(TextMethodBox, settings.TextInputMethod);
         VerboseLogBox.IsChecked = settings.VerboseProtocolLog;
         ComputerControlBox.IsChecked = settings.EnableComputerControl;
@@ -99,6 +101,8 @@ public partial class SettingsWindow : Window
         SaveButton.Click += (_, _) => Save();
         TestButton.Click += async (_, _) => await TestAsync();
         Loaded += (_, _) => { if (firstRun) ApiKeyBox.Focus(); };
+        // Opened from the tray or the overlay (which never takes focus), Windows would leave it behind other windows.
+        ContentRendered += (_, _) => BringToFront();
     }
 
     private void UpdateProviderHint()
@@ -113,7 +117,7 @@ public partial class SettingsWindow : Window
             ("Claude", _) => $"Claude leest je getypte opdrachten (geen spraak) en geeft elke actie als taak door aan {Name(control)}.",
             (_, "ChatGpt") => "Gemini Live praat met je (snel); ChatGPT voert elke actie op de computer uit als taak: nauwkeuriger, maar enkele seconden per stap.",
             (_, "Claude") => "Gemini Live praat met je (snel); Claude voert elke actie op de computer uit als taak: nauwkeurig, enkele seconden per stap.",
-            _ => "Gemini Live praat met je en bedient de computer zelf; lastige taken gaan naar het Computer Use-model hieronder.",
+            _ => "Gemini Live praat met je en bedient de computer zelf; lastige taken gaan naar het Computer Use-model (tabblad Bediening).",
         };
         static string Name(string tag) => tag switch { "ChatGpt" => "ChatGPT", "Claude" => "Claude", _ => "Gemini (Computer Use)" };
         ClaudePanel.Visibility = input == "Claude" || control == "Claude" ? Visibility.Visible : Visibility.Collapsed;
@@ -177,6 +181,16 @@ public partial class SettingsWindow : Window
     private bool _claudeBusy;
 
     /// <summary>Fills the account list with the sign-in state of each account (organisation, plan, e-mail).</summary>
+    /// <summary>Puts the window in front of everything, also when Windows' foreground lock would keep it behind.</summary>
+    private void BringToFront()
+    {
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (Vox.Automation.WindowManager.Activate(hwnd)) return;
+        Topmost = true; // last resort: at least visible on top
+        Topmost = false;
+        Activate();
+    }
+
     private async Task LoadClaudeAccountsAsync(string select)
     {
         _claudeBusy = true;
@@ -362,6 +376,7 @@ public partial class SettingsWindow : Window
         s.ShowDebugMessages = DebugMessagesBox.IsChecked == true;
         s.StopOnMouseMove = StopOnMouseBox.IsChecked == true;
         s.SystemPrompt = SystemPromptBox.Text.Trim();
+        s.CustomInstructions = CustomInstructionsBox.Text.Trim();
         s.TextInputMethod = TagOf(TextMethodBox);
         s.VerboseProtocolLog = VerboseLogBox.IsChecked == true;
         s.EnableComputerControl = ComputerControlBox.IsChecked == true;

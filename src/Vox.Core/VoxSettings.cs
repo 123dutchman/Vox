@@ -79,6 +79,8 @@ public sealed class VoxSettings
     public string Model { get; set; } = "gemini-live-1";
     public string Voice { get; set; } = "";
     public string SystemPrompt { get; set; } = DefaultSystemPrompt;
+    /// <summary>The user's own standing instructions ("open YouTube always in Chrome"), for every model that works for Vox.</summary>
+    public string CustomInstructions { get; set; } = "";
 
     /// <summary>Model for the Computer Use subagent (layer 5).</summary>
     public string ComputerUseModel { get; set; } = "gemini-3.8-flash";

@@ -105,13 +105,13 @@ public sealed class ClaudeCli : IAsyncDisposable
     public static async Task<string?> SignInProblemAsync(string? account, CancellationToken ct)
     {
         if (FindClaude() is null) return "De Claude-CLI is niet gevonden. Installeer Claude Code (claude.com/claude-code) en log in met: claude auth login";
-        if (!ClaudeAccounts.Exists(account)) return "Het gekozen Claude-account bestaat niet meer. Kies een ander account in de instellingen (sectie AI).";
+        if (!ClaudeAccounts.Exists(account)) return "Het gekozen Claude-account bestaat niet meer. Kies een ander account in de instellingen (tabblad AI-modellen).";
         var status = await ClaudeAccounts.StatusAsync(account, ct).ConfigureAwait(false);
         if (status.LoggedIn)
             return status.ApiKey ? "De Claude-CLI is ingelogd met een API-sleutel, niet met een abonnement." : null;
         return string.IsNullOrEmpty(account)
             ? "De Claude-CLI is nog niet ingelogd. Open een terminal en voer uit: claude auth login"
-            : "Het gekozen Claude-account is niet (meer) ingelogd. Log opnieuw in via de instellingen (sectie AI, knop Opnieuw inloggen).";
+            : "Het gekozen Claude-account is niet (meer) ingelogd. Log opnieuw in via de instellingen (tabblad AI-modellen, knop Opnieuw inloggen).";
     }
 
     /// <summary>For the log: which account and plan a conversation uses.</summary>

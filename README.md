@@ -70,6 +70,19 @@ Acties staan in de overlay (▸ bezig, ✓ gelukt, ✗ mislukt) en in de geschie
 
 **Let op:** Windows weigert invoer naar programma's die als administrator draaien, tenzij Vox zelf ook als administrator draait.
 
+### Eigen instructies
+
+In de instellingen (tabblad *Eigen instructies*) zet je vaste voorkeuren die Vox altijd volgt, bij elk model (Gemini, ChatGPT en Claude, ook bij achtergrondtaken). Bijvoorbeeld:
+
+```
+Open Azure-gerelateerde websites altijd in Edge.
+Open WhatsApp, YouTube en Google Maps altijd in Google Chrome.
+```
+
+- Ze staan als laatste in de instructies van het model, dus ze gaan voor de standaardwerkwijze van Vox (zoals "open in de browser die al actief is"). Noem je in een opdracht zelf iets anders, dan geldt de opdracht.
+- De veiligheidsregels blijven altijd gelden.
+- Hooguit 4.000 tekens; ze gaan met elk gesprek mee.
+
 ### Bevestigen bij belangrijke acties
 
 Voordat Vox iets verstuurt, opslaat, verwijdert, koopt of betaalt, verschijnt er midden op het scherm een popup met wat Vox wil doen (bijvoorbeeld *klikken op ‘Verzenden’ in Outlook*).
@@ -90,7 +103,7 @@ Voordat Vox iets verstuurt, opslaat, verwijdert, koopt of betaalt, verschijnt er
 - Na een "ja" vraagt Vox 15 seconden niet opnieuw voor dezelfde soort actie. Zo hoef je de "Weet je zeker...?" van het programma zelf niet nog eens te bevestigen.
 - Geen antwoord binnen 2 minuten, de noodstop of Esc: de stap gebeurt niet, en het model krijgt te horen dat jij het geweigerd hebt.
 - De popup staat niet op schermbeelden en pakt de focus niet af.
-- Uit te zetten in de instellingen (sectie *Computerbediening*).
+- Uit te zetten in de instellingen (tabblad *Bediening*).
 
 ### Uitvoeren terwijl je praat (Gemini)
 
@@ -99,7 +112,7 @@ Zeg je *"Open Paint, teken een huisje met een boom, sla het op in Afbeeldingen e
 - Elke korte pauze (hooguit 0,4 s) sluit een stap af. Vox begint daar meteen aan en voert de volgende stappen daarna uit, in de volgorde waarin je ze zei.
 - Doorpraten onderbreekt Vox dan niet meer. Zeg **"stop"** (of "hou op", "laat maar") om alles te stoppen; de noodstop werkt ook.
 - Laat Vox het werk aan een ander model over (ChatGPT of Claude, of een achtergrondtaak), dan komen de stappen in een wachtrij: een nieuwe stap vervangt de lopende niet meer.
-- Staat standaard aan. Uit te zetten in de instellingen (sectie *Luisteren en antwoorden*, "Uitvoeren terwijl ik praat"). Alleen met Gemini als luisteraar: ChatGPT en Claude krijgen pas je hele zin.
+- Staat standaard aan. Uit te zetten in de instellingen (tabblad *Spraak en audio*, "Uitvoeren terwijl ik praat"). Alleen met Gemini als luisteraar: ChatGPT en Claude krijgen pas je hele zin.
 
 ## Scherm delen (fase 3)
 
@@ -156,7 +169,7 @@ Open menu's en keuzelijsten worden meegenomen.
 
 ## Gemini, ChatGPT of Claude
 
-In de instellingen (sectie **AI**) kies je los:
+In de instellingen (tabblad **AI-modellen**) kies je los:
 
 - **Invoer** (spraak en tekst, met een schermbeeld): *Gemini Live* (snelst, praat terug), *ChatGPT* of *Claude* (alleen getypte opdrachten).
 - **Besturing** (muis en toetsenbord): *Gemini*, *ChatGPT* of *Claude*.
@@ -204,7 +217,7 @@ Hoe Vox Claude zuinig en snel houdt (de punten over cache en terugval gelden voo
 - **Globaal geheugen** (blijft bewaard in `%APPDATA%\Vox\memory.json`): wat Vox geleerd heeft, zoals waar een knop zit en wat hij doet, waar je iets bewaart, een werkwijze of een voorkeur. Het model legt dit zelf vast als het iets met moeite heeft uitgezocht, vooral in programma's en websites die het niet kent.
 - **Zoeken op deze pc:** Start-menu, bureaublad, recent geopende bestanden, Windows Zoeken, en een korte scan van je gebruikelijke mappen en andere schijven.
 - **Niet bij elke prompt:** het geheugen gaat niet standaard mee. Het model vraagt het op met `recall` als het iets nodig heeft. Opent of activeert Vox een programma of website waarover iets onthouden is, dan voegt Vox één korte regel toe aan het resultaat (hooguit eens per kwartier per onderwerp). Vox merkt ook zelf op als knoppen in een programma niet op naam te vinden zijn, en raadt dan aan direct te klikken.
-- Vox onthoudt nooit wachtwoorden, codes of betaalgegevens. In de instellingen (sectie *Geheugen*) zet je het geheugen uit, bekijk je wat er onthouden is en wis je alles.
+- Vox onthoudt nooit wachtwoorden, codes of betaalgegevens. In de instellingen (tabblad *Geheugen*) zet je het geheugen uit, bekijk je wat er onthouden is en wis je alles.
 
 ## Goed om te weten
 
