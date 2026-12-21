@@ -190,6 +190,8 @@
                     <Slider x:Name="SilenceSlider" Minimum="200" Maximum="1500" TickFrequency="50" IsSnapToTickEnabled="True" />
                 </DockPanel>
                 <TextBlock Style="{StaticResource Hint}" Text="Korter = sneller antwoord, maar Vox kan je eerder onderbreken als je even pauzeert. Bij push-to-talk speelt dit geen rol." />
+                <CheckBox x:Name="ActWhileTalkingBox" Margin="0,12,0,0" Content="Uitvoeren terwijl ik praat (Gemini)" />
+                <TextBlock Style="{StaticResource Hint}" Text="Vox begint al aan &quot;open Paint&quot; terwijl je nog zegt wat er daarna moet gebeuren. Elke korte pauze (hooguit 0,4 s) sluit een stap af. Doorpraten onderbreekt Vox dan niet meer; zeg &quot;stop&quot; om te stoppen." />
 
                 <TextBlock Style="{StaticResource Section}" Text="Audio" />
                 <CheckBox x:Name="AecBox" Margin="0,12,0,0" Content="Echo-onderdrukking (aanbevolen, ook met koptelefoon)" />

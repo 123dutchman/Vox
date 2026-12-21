@@ -213,6 +213,16 @@ Het "brein" is in te stellen, apart voor invoer en besturing:
     - **Toetsen:** de popup neemt de focus niet over. Een low-level hook is alleen actief zolang de popup open is, slikt echte Enter/Esc (ook de key-up) en negeert geïnjecteerde toetsen en combinaties met Ctrl/Alt/Win. Ctrl+Alt+Esc blijft dus de noodstop.
     - **Guides:** met de popup aan vervangt `ConfirmGate.Adjust` de regels "vraag eerst bevestiging…" door "Vox vraagt het in de popup".
     - **Getest:** bouwt zonder fouten; alle 311 tests slagen, waarvan 51 nieuw in `tests/Vox.Tests/ConfirmTests.cs`. **Nog niet getest:** met echte programma's en met echte spraak via Gemini ("ja"/"nee" terwijl de popup openstaat). Ook niet getest met echte apps en met echte spraak via Gemini.
+24. **Update 21-12-2026 (branch `feature/uitvoeren-tijdens-praten`, op `feature/bevestiging-popup`): uitvoeren terwijl de gebruiker praat**
+    - Instelling `ActWhileTalking` (standaard aan, alleen met Gemini als luisteraar, `VoxSession.ActsWhileTalking`). Doel: "open Paint, teken een huisje, sla het op en deel het via Gmail" en Vox begint al aan Paint terwijl de gebruiker doorpraat.
+    - **Gemini-setup:** `realtimeInputConfig.activityHandling = NO_INTERRUPTION` (praten breekt het model en zijn tool-aanroepen niet meer af) en `silenceDurationMs` hooguit 400 (`ActWhileTalkingSilenceMs`), zodat een korte pauze een stuk afsluit.
+    - **Instructie** `ActWhileTalkingGuide`: begin meteen aan elk compleet stuk, wacht bij een onaf stuk, volgende stukken zijn volgende stappen, praat niet tussendoor. Bij delegeren: geef per stuk alleen de nieuwe stap als doel.
+    - **Wachtrij:** `computer_use_task` vervangt met deze instelling de lopende taak niet meer, maar wacht erop (`ComputerUseTools._queue`). `Stop()` laat ook de wachtende taken vallen.
+    - **Gesproken stop** (`SpokenStop`): omdat praten niet meer onderbreekt, stopt Vox zelf bij alleen "stop", "hou op", "laat maar" enz. (`VoxSession.StopForVoice`, blijft luisteren). Niet terwijl de bevestigingspopup openstaat: dan is "stop" het antwoord "nee".
+    - **Getest:** unittests (`tests/Vox.Tests/ActWhileTalkingTests.cs`), alle 336 tests slagen. **Niet getest met echte Gemini.** Open vragen voor die test:
+      - Verwerkt Gemini spraak die binnenkomt terwijl het nog met tool-aanroepen bezig is (NO_INTERRUPTION) daarna als volgende beurt, of valt die weg? De documentatie zegt het niet.
+      - Splitst een pauze van 0,4 s de zin op de goede plekken, zonder "teken een" los uit te voeren?
+      - Praat Gemini tussendoor, ondanks de instructie?
 
 ## Wat getest is en wat niet
 - **Photoshop:** "open photoshop en teken een huisje met een boom er naast" (Gemini, commando's uit), met een synthetische achtergrond:

@@ -168,6 +168,11 @@ public sealed class VoxSettings
     /// an instruction). Off: Vox answers everything it hears.
     /// </summary>
     public bool OnlyRespondToRequests { get; set; } = true;
+    /// <summary>
+    /// "Uitvoeren terwijl ik praat" (Gemini): every part of a spoken request starts as soon as Vox has heard it, while
+    /// the user is still talking. Talking no longer cuts Vox off ("stop" still does); background tasks queue up.
+    /// </summary>
+    public bool ActWhileTalking { get; set; } = true;
     public ScreenSharing ScreenSharing { get; set; } = ScreenSharing.OnCommand;
     /// <summary>Longest side of a screen frame in pixels. 1920 keeps normal UI text readable on wide screens.</summary>
     public int VisionMaxSize { get; set; } = 1920;

@@ -54,6 +54,7 @@ public partial class SettingsWindow : Window
         ComputerControlBox.IsChecked = settings.EnableComputerControl;
         ConfirmActionsBox.IsChecked = settings.ConfirmImportantActions;
         OnlyRequestsBox.IsChecked = settings.OnlyRespondToRequests;
+        ActWhileTalkingBox.IsChecked = settings.ActWhileTalking;
         AllowCommandsBox.IsChecked = settings.AllowCommands;
         WebSearchBox.IsChecked = settings.AllowWebSearch;
         MemoryBox.IsChecked = settings.EnableMemory;
@@ -366,6 +367,7 @@ public partial class SettingsWindow : Window
         s.EnableComputerControl = ComputerControlBox.IsChecked == true;
         s.ConfirmImportantActions = ConfirmActionsBox.IsChecked == true;
         s.OnlyRespondToRequests = OnlyRequestsBox.IsChecked == true;
+        s.ActWhileTalking = ActWhileTalkingBox.IsChecked == true;
         s.AllowCommands = AllowCommandsBox.IsChecked == true;
         s.AllowWebSearch = WebSearchBox.IsChecked == true;
         if (TagOf(ComputerUseModelBox) is { Length: > 0 } cuModel) s.ComputerUseModel = cuModel;
