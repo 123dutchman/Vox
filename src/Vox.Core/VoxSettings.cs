@@ -160,6 +160,22 @@ public sealed class VoxSettings
     /// </summary>
     public string ClaudeAccount { get; set; } = "";
 
+    /// <summary>
+    /// Projectmodus: Claude (through the CLI and the subscription) works as Claude Code in this folder, with its own file
+    /// and terminal tools next to Vox's functions. Empty: off.
+    /// </summary>
+    public string ProjectFolder { get; set; } = "";
+
+    /// <summary>Effort of the Claude CLI in the projectmodus (low, medium, high, xhigh).</summary>
+    public string ProjectEffort { get; set; } = Vox.Core.Claude.ClaudeProject.DefaultEffort;
+
+    /// <summary>In the projectmodus Claude may build, test and run without asking (dotnet build/test/run, npm test/run).</summary>
+    public bool ProjectAllowSafeCommands { get; set; } = true;
+
+    /// <summary>Whether the projectmodus applies: a folder is chosen and Claude talks through the CLI.</summary>
+    [JsonIgnore]
+    public bool ProjectModeActive => ProjectFolder.Length > 0 && InputProvider == AiProvider.Claude && ClaudeAccess == ClaudeAccess.Subscription;
+
     /// <summary>Whether Claude does a job with these choices.</summary>
     public bool UsesClaude => InputProvider == AiProvider.Claude || ControlProvider == AiProvider.Claude;
 

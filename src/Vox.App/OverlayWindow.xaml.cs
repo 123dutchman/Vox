@@ -77,6 +77,7 @@ public partial class OverlayWindow : Window
         MicButton.MouseLeftButtonDown += MicButton_Down;
         MicButton.MouseLeftButtonUp += MicButton_Up;
         ModeButton.Click += (_, _) => ShowModeMenu();
+        ProjectButton.Click += (_, _) => ShowProjectMenu();
         ResponseButton.Click += (_, _) => ShowResponseMenu();
         EyeButton.Click += (_, _) => ShowScreenMenu();
         _eyeFlashTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
@@ -106,6 +107,7 @@ public partial class OverlayWindow : Window
             UpdateMicVisual();
             UpdateResponseVisual();
             UpdateEyeVisual();
+            UpdateProjectVisual();
             UpdateStatusVisual();
             _collapseTimer.Start();
         };
@@ -142,6 +144,7 @@ public partial class OverlayWindow : Window
     /// <summary>Re-reads the shared settings after the settings window was saved.</summary>
     public void RefreshFromSettings()
     {
+        UpdateProjectVisual();
         UpdatePlaceholder();
         UpdateMicVisual();
         UpdateResponseVisual();
@@ -504,12 +507,74 @@ public partial class OverlayWindow : Window
             menu.Items.Add(mi);
         }
         Add("Instellingen…", _openSettings);
+        if (_session.ProjectModeAvailable && _session.ProjectFolder is null) Add("Werken in een project…", () => _ = ChooseProjectAsync());
         Add("Logmap openen", () => System.Diagnostics.Process.Start("explorer.exe", VoxLog.LogDir));
         Add("Geschiedenis wissen", () => { _history.Clear(); AnswerPanel.Visibility = Visibility.Collapsed; });
         Add("Overlay verbergen", Hide);
         menu.Items.Add(new Separator());
         Add("Vox afsluiten", _quit);
         menu.IsOpen = true;
+    }
+
+    // ===================================================================== projectmodus
+
+    private void UpdateProjectVisual()
+    {
+        var folder = _session.ProjectFolder;
+        ProjectButton.Visibility = folder is null ? Visibility.Collapsed : Visibility.Visible;
+        if (folder is null) return;
+        ProjectLabel.Text = Vox.Core.Claude.ClaudeProject.Name(folder);
+        ProjectButton.ToolTip = "Claude werkt in " + folder;
+    }
+
+    private void ShowProjectMenu()
+    {
+        var menu = NewMenu(ProjectButton);
+        var current = _session.ProjectFolder;
+        void Add(string header, Action a)
+        {
+            var mi = new MenuItem { Header = header };
+            mi.Click += (_, _) => a();
+            menu.Items.Add(mi);
+        }
+        Add("Nieuw gesprek in dit project", () => _ = NewProjectConversationAsync());
+        menu.Items.Add(new Separator());
+        foreach (var folder in Vox.Core.Claude.ClaudeProject.Recent().Take(6))
+        {
+            var f = folder;
+            menu.Items.Add(Item(Vox.Core.Claude.ClaudeProject.Name(f) + "  —  " + f,
+                string.Equals(f, current, StringComparison.OrdinalIgnoreCase), () => _ = SetProjectAsync(f)));
+        }
+        Add("Andere map kiezen…", () => _ = ChooseProjectAsync());
+        menu.Items.Add(new Separator());
+        Add("Projectmodus uit", () => _ = SetProjectAsync(""));
+        menu.IsOpen = true;
+    }
+
+    private async Task ChooseProjectAsync()
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Kies de projectmap voor Claude" };
+        if (_session.ProjectFolder is { } current) dialog.InitialDirectory = current;
+        if (dialog.ShowDialog() == true) await SetProjectAsync(dialog.FolderName);
+    }
+
+    private async Task SetProjectAsync(string folder)
+    {
+        try { await _session.SetProjectFolderAsync(folder); }
+        catch (Exception ex) { OnError("Projectmap: " + ex.Message); return; }
+        _settings.ProjectFolder = _session.ProjectFolder ?? "";
+        _saveSettings();
+        UpdateProjectVisual();
+        OnInfo(_session.ProjectFolder is { } f
+            ? $"Claude werkt nu in {Vox.Core.Claude.ClaudeProject.Name(f)}."
+              + (Vox.Core.Claude.ClaudeProject.Conversation(f, _settings.ClaudeAccount) is null ? "" : " Het vorige gesprek in dit project gaat verder.")
+            : "Projectmodus uit: Claude werkt weer zonder toegang tot je bestanden.");
+    }
+
+    private async Task NewProjectConversationAsync()
+    {
+        await _session.NewProjectConversationAsync();
+        OnInfo("Nieuw gesprek: Claude begint in dit project opnieuw, zonder het vorige gesprek.");
     }
 
     private void ToggleHistory()

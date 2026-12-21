@@ -404,6 +404,9 @@ public sealed class VoxSession : IAsyncDisposable
                               || settings.ClaudeModel != _settings.ClaudeModel
                               || settings.ClaudeAccess != _settings.ClaudeAccess
                               || settings.ClaudeAccount != _settings.ClaudeAccount
+                              || settings.ProjectFolder != _settings.ProjectFolder
+                              || settings.ProjectEffort != _settings.ProjectEffort
+                              || settings.ProjectAllowSafeCommands != _settings.ProjectAllowSafeCommands
                               || settings.EnableMemory != _settings.EnableMemory
                               || settings.ConfirmImportantActions != _settings.ConfirmImportantActions
                               || settings.ActWhileTalking != _settings.ActWhileTalking
@@ -1097,6 +1100,44 @@ public sealed class VoxSession : IAsyncDisposable
         + (s.AllowCommands ? "" : "\n\n" + ComputerTools.ClickTypeOnlyGuide)
         + (webSearch ?? s.AllowWebSearch ? "\n\n" + ComputerTools.WebSearchGuide : "");
 
+    // ================================================================== projectmodus
+
+    /// <summary>The project folder Claude works in, or null when the projectmodus does not apply.</summary>
+    public string? ProjectFolder => _settings.ProjectModeActive ? _settings.ProjectFolder : null;
+
+    /// <summary>Whether a project can be chosen with the current models: Claude talks, through the subscription.</summary>
+    public bool ProjectModeAvailable => _settings.InputProvider == AiProvider.Claude && _settings.ClaudeAccess == ClaudeAccess.Subscription;
+
+    internal static Claude.ClaudeProjectOptions? ProjectOptions(VoxSettings s) =>
+        s.ProjectModeActive
+            ? new Claude.ClaudeProjectOptions(Claude.ClaudeProject.Normalize(s.ProjectFolder),
+                Claude.ClaudeProject.Efforts.Contains(s.ProjectEffort) ? s.ProjectEffort : Claude.ClaudeProject.DefaultEffort, s.ProjectAllowSafeCommands)
+            : null;
+
+    /// <summary>Switches the project folder ("" = projectmodus off); the next request starts Claude there.</summary>
+    public async Task SetProjectFolderAsync(string folder)
+    {
+        folder = folder.Length == 0 ? "" : Claude.ClaudeProject.Normalize(folder);
+        if (folder.Length > 0 && Claude.ClaudeProject.Problem(folder) is { } problem) throw new InvalidOperationException(problem);
+        if (string.Equals(folder, _settings.ProjectFolder, StringComparison.OrdinalIgnoreCase)) return;
+        _settings.ProjectFolder = folder;
+        if (folder.Length > 0) Claude.ClaudeProject.Touch(folder);
+        VoxLog.Write(folder.Length > 0 ? "Projectmodus: " + folder : "Projectmodus uit");
+        _resumptionHandle = null;
+        await DisconnectAsync().ConfigureAwait(false);
+        UpdateStatus();
+    }
+
+    /// <summary>"Nieuw gesprek" in the project: Claude forgets the kept conversation and starts over.</summary>
+    public async Task NewProjectConversationAsync()
+    {
+        if (ProjectFolder is not { } folder) return;
+        Claude.ClaudeProject.ForgetConversation(folder, _settings.ClaudeAccount);
+        VoxLog.Write("Projectmodus: nieuw gesprek in " + folder);
+        await DisconnectAsync().ConfigureAwait(false);
+        UpdateStatus();
+    }
+
     public Task<ILiveConnection> EnsureConnectedAsync()
     {
         lock (_sync)
@@ -1106,7 +1147,7 @@ public sealed class VoxSession : IAsyncDisposable
             {
                 AiProvider.ChatGpt => new CodexLiveConnection(_settings.ChatGptModel, () => _settings.ResponseMode != ResponseMode.TextOnly, _settings.OnlyRespondToRequests),
                 AiProvider.Claude when _settings.ClaudeAccess == ClaudeAccess.Subscription =>
-                    new Claude.ClaudeCliLiveConnection(_settings.ClaudeModel, () => _settings.ResponseMode != ResponseMode.TextOnly, _settings.ClaudeAccount),
+                    new Claude.ClaudeCliLiveConnection(_settings.ClaudeModel, () => _settings.ResponseMode != ResponseMode.TextOnly, _settings.ClaudeAccount, ProjectOptions(_settings)),
                 AiProvider.Claude => new Claude.ClaudeLiveConnection(VoxSettings.LoadClaudeKey(), _settings.ClaudeModel, () => _settings.ResponseMode != ResponseMode.TextOnly),
                 _ => new LiveClient(),
             };

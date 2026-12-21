@@ -54,10 +54,14 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
     public string ModelId { get; }
 
     private readonly string? _account;
+    private readonly ClaudeProjectOptions? _project;
+    private string? _conversation; // projectmodus: the CLI's session id, kept per folder
 
-    public ClaudeCliLiveConnection(string? model, Func<bool> speak, string? account = null)
+    /// <param name="project">Projectmodus: Claude works as Claude Code in this folder (null: shielded, as before).</param>
+    public ClaudeCliLiveConnection(string? model, Func<bool> speak, string? account = null, ClaudeProjectOptions? project = null)
     {
         _account = account;
+        _project = project;
         _model = model;
         ModelId = string.IsNullOrWhiteSpace(model) ? ClaudeChat.DefaultModel : model.Trim();
         _speak = speak;
@@ -69,18 +73,28 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(timeout);
         if (await ClaudeCli.SignInProblemAsync(_account, limit.Token).ConfigureAwait(false) is { } problem) throw new InvalidOperationException(problem);
-        _system = (config.SystemInstruction ?? "") + "\n\n" + Guide;
+        if (_project is not null && ClaudeProject.Problem(_project.Folder) is { } bad)
+            throw new InvalidOperationException($"De projectmap {_project.Folder} kan niet: {bad} Kies een andere map in de instellingen of zet de projectmodus uit.");
+        _system = (config.SystemInstruction ?? "") + "\n\n" + Guide + (_project is null ? "" : "\n\n" + ClaudeProject.Guide(_project.Folder));
         _webSearch = config.WebSearch;
         _mcp = new VoxMcpServer(config.FunctionDeclarations, HandleToolAsync);
         StartCli();
         _tts = new WindowsSpeech("nl");
         var who = await ClaudeCli.DescribeAccountAsync(_account, limit.Token).ConfigureAwait(false);
-        Log?.Invoke($"Claude-gesprek (abonnement, CLI, {who}) gestart met {ModelId}" + (_tts.Available ? $", stem {_tts.VoiceName}" : ", geen Nederlandse Windows-stem: antwoorden alleen als tekst"));
+        Log?.Invoke($"Claude-gesprek (abonnement, CLI, {who}) gestart met {ModelId}"
+            + (_project is null ? "" : $", projectmodus in {_project.Folder} ({(_conversation is null ? "nieuw gesprek" : "gesprek " + _conversation + " hervat")}, effort {_project.Effort})")
+            + (_tts.Available ? $", stem {_tts.VoiceName}" : ", geen Nederlandse Windows-stem: antwoorden alleen als tekst"));
     }
 
     private void StartCli()
     {
-        var cli = ClaudeCli.Start(ModelId, _system, _mcp!, _webSearch, _account);
+        ClaudeCli cli;
+        if (_project is null) cli = ClaudeCli.Start(ModelId, _system, _mcp!, _webSearch, _account);
+        else
+        {
+            _conversation = ClaudeProject.Conversation(_project.Folder, _account);
+            cli = ClaudeCli.Start(ModelId, _system, _mcp!, _webSearch, _account, _project.Effort, _project with { ResumeId = _conversation });
+        }
         cli.Event += ev => OnEvent(cli, ev);
         cli.Exited += err => OnExited(cli, err);
         _cli = cli;
@@ -156,6 +170,16 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
         if (_cli is null) return;
         long tokens = Interlocked.Read(ref _contextTokens);
         bool stopped = _cli.HasExited;
+        if (_project is not null)
+        {
+            // Projectmodus: the CLI keeps and compacts the conversation itself; a stopped CLI continues it.
+            if (!stopped) return;
+            var stoppedCli = _cli;
+            StartCli();
+            _ = stoppedCli.DisposeAsync().AsTask();
+            VoxLog.Write("Claude-CLI opnieuw gestart in het project" + (_conversation is null ? " (nieuw gesprek)" : ", gesprek " + _conversation + " hervat"));
+            return;
+        }
         bool stale = tokens > 0 && CodexLiveConnection.NeedsFreshThread(DateTime.UtcNow - _lastUse, tokens);
         if (!stopped && !stale) return;
         string? recap;
@@ -192,12 +216,30 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
         if (cli != _cli || _disposed) return;
         switch ((string?)ev["type"])
         {
+            case "system" when (string?)ev["subtype"] == "init":
+                if (_project is not null && (string?)ev["session_id"] is { Length: > 0 } session && session != _conversation)
+                {
+                    _conversation = session;
+                    ClaudeProject.SaveConversation(_project.Folder, _account, session);
+                }
+                break;
+            case "user" when _project is not null:
+                // Results of Claude Code's own tools: for the log, refusals included.
+                foreach (var meta in (ev["tool_result_meta"] as JsonArray ?? []).OfType<JsonObject>())
+                    if ((string?)meta["permission_decision"]?["decision"] == "reject")
+                        VoxLog.Write("Claude (project): stap geweigerd zonder te vragen (" + ((string?)meta["permission_decision"]?["source"] ?? "?") + ")");
+                break;
             case "assistant":
                 // The CLI writes its own errors as a "<synthetic>" assistant message; the result reports them once.
                 if ((string?)ev["message"]?["model"] == "<synthetic>") break;
                 if (ClaudeCli.ContextTokens(ev) is > 0 and var size) Interlocked.Exchange(ref _contextTokens, size);
-                foreach (var use in (ev["message"]?["content"] as JsonArray ?? []).OfType<JsonObject>().Where(b => (string?)b["type"] == "tool_use" && (string?)b["name"] == "WebSearch"))
-                    VoxLog.Write("Claude zocht op het web: " + ((string?)use["input"]?["query"] ?? "(zoekvraag onbekend)"));
+                foreach (var use in (ev["message"]?["content"] as JsonArray ?? []).OfType<JsonObject>().Where(b => (string?)b["type"] == "tool_use"))
+                {
+                    var tool = (string?)use["name"] ?? "";
+                    if (tool == "WebSearch") VoxLog.Write("Claude zocht op het web: " + ((string?)use["input"]?["query"] ?? "(zoekvraag onbekend)"));
+                    else if (_project is not null && !tool.StartsWith("mcp__", StringComparison.Ordinal))
+                        VoxLog.Write("Claude (project): " + DescribeBuiltInTool(tool, use["input"] as JsonObject));
+                }
                 var text = ClaudeCli.AssistantText(ev).Trim();
                 if (text.Length == 0) break;
                 lock (_sync) { _reply.Append(text).Append(' '); _unspoken.Append(text).Append(' '); }
@@ -213,6 +255,21 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
                 _ = FinishTurnAsync();
                 break;
         }
+    }
+
+    /// <summary>One line about a call of Claude Code's own tools: what it does to which file or command.</summary>
+    internal static string DescribeBuiltInTool(string tool, JsonObject? input)
+    {
+        string? S(string key) => (string?)input?[key];
+        var what = tool switch
+        {
+            "Bash" => S("command"),
+            "Read" or "Edit" or "Write" => S("file_path"),
+            "Glob" or "Grep" => S("pattern"),
+            _ => null,
+        };
+        if (what is { Length: > 200 }) what = what[..200] + "…";
+        return what is null ? tool : $"{tool}: {what}";
     }
 
     internal static string Friendly(string error) =>
@@ -240,6 +297,12 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
     {
         if (cli != _cli || _disposed) return;
         VoxLog.Write("Claude-CLI gestopt" + (error.Length > 0 ? ": " + error : ""));
+        // A kept conversation the CLI cannot continue: the next start begins a new one.
+        if (_project is not null && _conversation is not null && error.Contains("conversation", StringComparison.OrdinalIgnoreCase))
+        {
+            ClaudeProject.ForgetConversation(_project.Folder, _account);
+            _conversation = null;
+        }
         foreach (var call in _calls.Values) call.TrySetResult((new JsonObject { ["ok"] = false, ["error"] = "Claude is gestopt." }, null));
         bool busy;
         lock (_sync) { busy = _turns > 0; _turns = 0; }

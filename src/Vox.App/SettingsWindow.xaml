@@ -327,6 +327,35 @@
                                 <TextBlock x:Name="ClaudePriceHint" Style="{StaticResource Hint}" Text="Claude rekent per token af via je Anthropic-account, los van een Claude-abonnement. Een sleutel maak je op platform.claude.com (API keys); daar koop je ook tegoed. Prijzen per miljoen tokens invoer / uitvoer; herhaalde invoer uit de cache kost een tiende." />
                             </StackPanel>
                         </Border>
+
+                        <Border x:Name="ProjectCard" Style="{StaticResource Card}" Visibility="{Binding Visibility, ElementName=ProjectPanel}">
+                            <StackPanel x:Name="ProjectPanel">
+                                <TextBlock Style="{StaticResource CardTitle}" Text="Werken in een project (optioneel)" />
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
+                                           Text="Kies een map, dan werkt Claude daarin als Claude Code: code lezen en aanpassen, bouwen en testen, en met de functies van Vox de app zelf bedienen om te testen. Zonder map werkt Claude zoals altijd." />
+                                <TextBlock Style="{StaticResource Label}" Text="Projectmap" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="ProjectFolderBox" Grid.Column="0" IsEditable="True" />
+                                    <Button x:Name="ProjectBrowseButton" Grid.Column="1" Content="Bladeren…" Margin="8,0,0,0" />
+                                    <Button x:Name="ProjectClearButton" Grid.Column="2" Content="Uit" Margin="8,0,0,0" />
+                                </Grid>
+                                <TextBlock x:Name="ProjectHint" Style="{StaticResource Hint}" />
+                                <TextBlock Style="{StaticResource Label}" Text="Denkniveau bij projectwerk" />
+                                <ComboBox x:Name="ProjectEffortBox">
+                                    <ComboBoxItem Content="Laag — snelst, voor kleine klussen" Tag="low" />
+                                    <ComboBoxItem Content="Gemiddeld (aanbevolen)" Tag="medium" />
+                                    <ComboBoxItem Content="Hoog — grondiger, trager" Tag="high" />
+                                    <ComboBoxItem Content="Zeer hoog — voor lastige problemen" Tag="xhigh" />
+                                </ComboBox>
+                                <CheckBox x:Name="ProjectSafeCommandsBox" Margin="0,14,0,0" Content="Bouwen, testen en starten zonder te vragen" />
+                                <TextBlock Style="{StaticResource CheckHint}" Text="dotnet build, test, run en restore, npm test en npm run. Bestanden in de projectmap aanpassen mag altijd; andere opdrachten en alles buiten de map voert Claude niet uit." />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

@@ -40,8 +40,11 @@ public sealed class ClaudeCli : IAsyncDisposable
         return candidates.FirstOrDefault(File.Exists);
     }
 
-    /// <summary>The arguments that shield the CLI and connect it to Vox's tools.</summary>
-    internal static List<string> Arguments(string model, string promptFile, string mcpFile, bool webSearch, string effort) =>
+    /// <summary>The arguments that shield the CLI and connect it to Vox's tools; with a project, those of the projectmodus.</summary>
+    internal static List<string> Arguments(string model, string promptFile, string mcpFile, bool webSearch, string effort, ClaudeProjectOptions? project = null) =>
+        project is null ? Shielded(model, promptFile, mcpFile, webSearch, effort) : InProject(model, promptFile, mcpFile, webSearch, project);
+
+    private static List<string> Shielded(string model, string promptFile, string mcpFile, bool webSearch, string effort) =>
     [
         "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
         "--model", model, "--effort", effort,
@@ -53,6 +56,37 @@ public sealed class ClaudeCli : IAsyncDisposable
         "--no-session-persistence", "--system-prompt-file", promptFile,
     ];
 
+    /// <summary>
+    /// Projectmodus: Claude Code in the project folder with its own file and terminal tools, the project's CLAUDE.md and
+    /// settings, and the conversation kept for next time. Still none of the user's own settings, plugins, hooks or MCP
+    /// servers, and no MCP servers of the project: only Vox's. Edits inside the folder go without asking; whatever the
+    /// CLI would ask the user is refused for now (Vox does not answer such questions yet), except the safe commands.
+    /// </summary>
+    private static List<string> InProject(string model, string promptFile, string mcpFile, bool webSearch, ClaudeProjectOptions p)
+    {
+        var args = new List<string>
+        {
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+            "--model", model, "--effort", p.Effort,
+            "--tools", webSearch ? "Read,Edit,Write,Glob,Grep,Bash,WebSearch" : "Read,Edit,Write,Glob,Grep,Bash",
+            "--permission-mode", "acceptEdits", "--permission-prompts", "none",
+            "--allowedTools", $"mcp__{VoxMcpServer.Name}",
+        };
+        if (webSearch) args.Add("WebSearch");
+        if (p.AllowSafeCommands) args.AddRange(ClaudeProject.SafeCommandRules);
+        args.AddRange(
+        [
+            "--setting-sources", "project",
+            // Deleting and git commands that throw work away: always a question, also inside the folder.
+            "--settings", ClaudeProject.SettingsJson(),
+            "--strict-mcp-config", "--mcp-config", mcpFile, "--disable-slash-commands",
+            // Vox's instructions after those of Claude Code, also when a kept conversation continues.
+            "--append-system-prompt-file", promptFile, "--system-prompt-snapshot", "off",
+        ]);
+        if (p.ResumeId is { Length: > 0 } id) args.AddRange(["--resume", id]);
+        return args;
+    }
+
     private ClaudeCli(Process process, string promptFile, string mcpFile)
     {
         _process = process;
@@ -61,7 +95,8 @@ public sealed class ClaudeCli : IAsyncDisposable
     }
 
     /// <param name="account">The Claude account (<see cref="ClaudeAccounts"/>); empty = the CLI's own sign-in.</param>
-    public static ClaudeCli Start(string model, string systemPrompt, VoxMcpServer mcp, bool webSearch, string? account = null, string effort = "low")
+    /// <param name="project">Projectmodus: work in this folder (null: shielded, in Vox's empty folder).</param>
+    public static ClaudeCli Start(string model, string systemPrompt, VoxMcpServer mcp, bool webSearch, string? account = null, string effort = "low", ClaudeProjectOptions? project = null)
     {
         var exe = FindClaude() ?? throw new InvalidOperationException(
             "De Claude-CLI is niet gevonden. Installeer Claude Code (claude.com/claude-code) en log in met: claude auth login");
@@ -73,7 +108,7 @@ public sealed class ClaudeCli : IAsyncDisposable
         File.WriteAllText(mcpFile, mcp.ConfigJson(), new UTF8Encoding(false));
         var psi = new ProcessStartInfo(exe)
         {
-            WorkingDirectory = Home,
+            WorkingDirectory = project?.Folder ?? Home,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -82,7 +117,7 @@ public sealed class ClaudeCli : IAsyncDisposable
             StandardInputEncoding = new UTF8Encoding(false),
             StandardOutputEncoding = Encoding.UTF8,
         };
-        foreach (var a in Arguments(model, promptFile, mcpFile, webSearch, effort)) psi.ArgumentList.Add(a);
+        foreach (var a in Arguments(model, promptFile, mcpFile, webSearch, effort, project)) psi.ArgumentList.Add(a);
         ClaudeAccounts.Apply(psi.Environment, account);
         var process = Process.Start(psi) ?? throw new InvalidOperationException("De Claude-CLI startte niet.");
         var cli = new ClaudeCli(process, promptFile, mcpFile);
