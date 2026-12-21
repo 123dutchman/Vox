@@ -13,10 +13,12 @@
     <PlatformTarget>AnyCPU</PlatformTarget>
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
     <!--
-      Enables trim analyzers and full trimming during Release mode.
-      To learn more, see: https://learn.microsoft.com/dotnet/core/deploying/trimming/trimming-options#trimming-granularity
+      Release: alleen de .NET-bibliotheken inkorten, niet de eigen code. Vox.Shared (GlobalMemory) leest en schrijft
+      JSON via reflectie; die moet in een release-APK ook blijven werken.
     -->
-    <TrimMode>full</TrimMode>
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Vox.Shared\Vox.Shared.csproj" />

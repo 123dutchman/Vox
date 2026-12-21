@@ -88,6 +88,7 @@ public sealed partial class AndroidSession
             {
                 _speaking = true;
                 _voiceStart = now;
+                ForceTestMode = false;
                 // A new utterance after a stop is a new request (not the "stop" itself, which halted a moment ago).
                 if (_halt is not null && Stopwatch.GetElapsedTime(_haltedAt).TotalMilliseconds > 1500) _halt = null;
                 if (Stopwatch.GetElapsedTime(_lastSpeechFrame).TotalMilliseconds > 1500)

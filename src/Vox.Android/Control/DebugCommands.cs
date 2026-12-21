@@ -161,6 +161,12 @@ public static class DebugCommands
                 case "start":
                     Out($"Vox klaar (chatkaart {(s.Overlay?.PanelOpen == true ? "open" : "dicht")}); API-sleutel {(ApiKeyStore.Has(context) ? "aanwezig" : "ONTBREEKT")}");
                     break;
+                case "instr":
+                    // instr = show; instr wis = clear; instr <text> = set (for tests; "\n" becomes a new line).
+                    if (arg == "wis") Session.AndroidSession.Current.CustomInstructions = "";
+                    else if (arg.Length > 0) Session.AndroidSession.Current.CustomInstructions = arg.Replace("\\n", "\n");
+                    Out($"eigen instructies ({Session.AndroidSession.Current.CustomInstructions.Length} tekens): {Session.AndroidSession.Current.CustomInstructions.Replace("\n", " | ")}");
+                    break;
                 case "busy":
                     Session.AndroidSession.Current.DebugBusy(arg is not ("uit" or "off"));
                     Out($"bezig: {Session.AndroidSession.Current.Busy}");
@@ -187,12 +193,12 @@ public static class DebugCommands
                 case "place":
                     {
                         var pl = Session.AndroidSession.Current.CheckPlace();
-                        Out($"plaats: {pl.Look} ({pl.Package}) testmodus {(Session.AndroidSession.Current.TestMode ? "AAN" : "UIT")} {pl.Reason}");
+                        Out($"plaats: {pl.Look} ({pl.Package}) testmodus {(Session.AndroidSession.Current.TestMode ? "AAN" : "UIT")} (schakelaar {(Session.AndroidSession.Current.TestModeSetting ? "aan" : "uit")}) {pl.Reason}");
                         break;
                     }
                 case "ask":
-                    // Tests from the PC only in test mode: outside it a screenshot of whatever is in front would go to Gemini.
-                    if (!Session.AndroidSession.Current.TestMode) { Out("GEWEIGERD: de testmodus staat uit; debugopdrachten naar Gemini alleen in de testmodus"); break; }
+                    // Tests from the PC always run in test mode: otherwise a screenshot of whatever is in front would go to Gemini.
+                    Session.AndroidSession.Current.ForceTestMode = true;
                     await AskAsync(arg, Out).ConfigureAwait(false);
                     break;
                 case "bench":
@@ -255,7 +261,7 @@ public static class DebugCommands
         try
         {
             var sw = Stopwatch.StartNew();
-            await session.SendTextAsync(text).ConfigureAwait(false);
+            await session.SendTextAsync(text, fromPc: true).ConfigureAwait(false);
             var finished = await Task.WhenAny(done.Task, Task.Delay(90_000)).ConfigureAwait(false);
             outp(finished == done.Task ? $"beurt: {done.Task.Result} ({sw.ElapsedMilliseconds} ms)" : "geen einde van de beurt binnen 90 s");
             outp("Vox zegt: " + answer.ToString().Trim());

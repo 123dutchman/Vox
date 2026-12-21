@@ -17,6 +17,7 @@ public class MainActivity : Activity
     private TextView _result = null!;
     private TextView _keyState = null!;
     private EditText _key = null!;
+    private EditText _instructions = null!;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -38,10 +39,29 @@ public class MainActivity : Activity
         column.AddView(Action("Snelkoppeling instellen", OpenShortcutSettings));
         column.AddView(Action("Vox openen", StartVox));
         column.AddView(Action("Luisteren aan/uit", ToggleListening));
-        var test = new Switch(this) { Text = "Testmodus: Vox ziet en bedient alleen het testscherm, de rekenmachine, het zoeken in Instellingen en Wikipedia in Chrome", Checked = AndroidSession.Current.TestMode, TextSize = 15 };
+        var test = new Switch(this) { Text = "Testmodus: Vox ziet en bedient alleen het testscherm, de rekenmachine, het zoeken in Instellingen en Wikipedia in Chrome", Checked = AndroidSession.Current.TestModeSetting, TextSize = 15 };
         test.SetPadding(0, 24, 0, 24);
         test.CheckedChange += (_, e) => AndroidSession.Current.TestMode = e.IsChecked;
         column.AddView(test);
+
+        // Own instructions, as in the Windows app.
+        column.AddView(Text("Eigen instructies", 20));
+        column.AddView(Text("Vaste voorkeuren die Vox altijd volgt. Noem je in een opdracht zelf iets anders, dan geldt de opdracht. Eén per regel, bijvoorbeeld:\nOpen websites altijd in Chrome.\nAntwoord kort, in één zin.", 14));
+        _instructions = new EditText(this)
+        {
+            Text = AndroidSession.Current.CustomInstructions,
+            Hint = "Jouw instructies",
+            InputType = InputTypes.ClassText | InputTypes.TextFlagMultiLine | InputTypes.TextFlagCapSentences,
+            Gravity = global::Android.Views.GravityFlags.Top | global::Android.Views.GravityFlags.Start,
+            TextSize = 15,
+        };
+        _instructions.SetMinLines(4);
+        _instructions.SetMaxLines(12);
+        _instructions.SetFilters([new InputFilterLengthFilter(AndroidSession.MaxCustomInstructions)]);
+        column.AddView(_instructions);
+        column.AddView(Text("Hooguit 4.000 tekens. De veiligheidsregels (bevestigen, nooit wachtwoorden) blijven altijd gelden.", 13));
+        column.AddView(Action("Instructies opslaan", SaveInstructions));
+
         column.AddView(Action("Testscherm openen", () => StartActivity(new Intent(this, typeof(TestActivity)))));
         column.AddView(Action("Debugtest zonder AI", RunDebugTest));
         _result = Text(SelfCheck(), 14);
@@ -59,6 +79,13 @@ public class MainActivity : Activity
             ? "Toegankelijkheidsservice: UIT. Zet Vox aan via Instellingen → Toegankelijkheid → Geïnstalleerde apps → Vox."
             : "Toegankelijkheidsservice: aan";
         _keyState.Text = ApiKeyStore.Has(this) ? "Gemini API-sleutel: opgeslagen (versleuteld)" : "Gemini API-sleutel: nog niet ingevoerd";
+    }
+
+    private void SaveInstructions()
+    {
+        AndroidSession.Current.CustomInstructions = _instructions.Text ?? "";
+        _instructions.Text = AndroidSession.Current.CustomInstructions;
+        Toast.MakeText(this, AndroidSession.Current.CustomInstructions.Length == 0 ? "Eigen instructies gewist." : "Eigen instructies opgeslagen. Ze gelden vanaf je volgende opdracht.", ToastLength.Short)!.Show();
     }
 
     private void SaveKey()

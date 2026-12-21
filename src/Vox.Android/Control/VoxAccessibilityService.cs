@@ -76,10 +76,23 @@ public sealed class VoxAccessibilityService : AccessibilityService
         public override void OnClicked(AccessibilityButtonController? controller) => clicked();
     }
 
-    private static long _ownGestureUntil;
+    private static int _ownActions;
+    private static long _ownActionUntil;
 
-    /// <summary>Vox is tapping or swiping itself right now (so a touch is not the user' s).</summary>
-    public static bool OwnGestureActive => System.Environment.TickCount64 < Interlocked.Read(ref _ownGestureUntil);
+    /// <summary>
+    /// Vox itself is acting right now, or did so a moment ago (so a touch is not the user's). Not only taps and swipes:
+    /// on Samsung a click through the accessibility tree is also reported to other windows as a touch.
+    /// </summary>
+    public static bool OwnGestureActive => Volatile.Read(ref _ownActions) > 0 || System.Environment.TickCount64 < Interlocked.Read(ref _ownActionUntil);
+
+    /// <summary>A step of Vox starts: touches until <see cref="EndOwnAction"/> (plus 300 ms) are Vox' own.</summary>
+    public static void BeginOwnAction() => Interlocked.Increment(ref _ownActions);
+
+    public static void EndOwnAction()
+    {
+        Interlocked.Exchange(ref _ownActionUntil, System.Environment.TickCount64 + 300);
+        Interlocked.Decrement(ref _ownActions);
+    }
 
     public override bool OnUnbind(Intent? intent)
     {
@@ -188,14 +201,14 @@ public sealed class VoxAccessibilityService : AccessibilityService
         var gesture = new GestureDescription.Builder().AddStroke(stroke)!.Build()!;
         var cb = new GestureDone();
         // Touches during Vox' own gesture are not the user's (they do not stop Vox).
-        Interlocked.Exchange(ref _ownGestureUntil, System.Environment.TickCount64 + durationMs + 2000);
+        BeginOwnAction();
         try
         {
             if (!DispatchGesture(gesture, cb, null)) return false;
             var done = await Task.WhenAny(cb.Done.Task, Task.Delay((int)durationMs + 2000)).ConfigureAwait(false);
             return done == cb.Done.Task && cb.Done.Task.Result;
         }
-        finally { Interlocked.Exchange(ref _ownGestureUntil, System.Environment.TickCount64 + 150); }
+        finally { EndOwnAction(); }
     }
 
     private sealed class GestureDone : GestureResultCallback

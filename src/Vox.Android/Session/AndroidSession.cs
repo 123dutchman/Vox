@@ -82,10 +82,11 @@ public sealed partial class AndroidSession : IAsyncDisposable
     // ================================================================== requests
 
     /// <summary>A typed request: a screenshot first (only where Vox may look), then the text.</summary>
-    public async Task SendTextAsync(string text)
+    public async Task SendTextAsync(string text, bool fromPc = false)
     {
         text = text.Trim();
         if (text.Length == 0) return;
+        if (!fromPc) ForceTestMode = false;
         var start = Stopwatch.GetTimestamp();
         try
         {
@@ -156,6 +157,7 @@ public sealed partial class AndroidSession : IAsyncDisposable
 
     private Task<LiveClient> EnsureConnectedAsync()
     {
+        ApplyChangedInstructions();
         lock (_sync)
         {
             if (_client is { IsReady: true } c) return Task.FromResult(c);
@@ -179,7 +181,7 @@ public sealed partial class AndroidSession : IAsyncDisposable
         var config = new LiveSessionConfig
         {
             Model = Model,
-            SystemInstruction = SystemPrompt + "\n\n" + PhoneTools.Guide + "\n\n" + VoiceGuide,
+            SystemInstruction = SystemPrompt + "\n\n" + PhoneTools.Guide + "\n\n" + VoiceGuide + CustomGuide(CustomInstructions),
             MediaResolution = "MEDIA_RESOLUTION_MEDIUM",
             // Gemini may stay silent on speech that is not meant for it (a conversation nearby), as on Windows.
             ProactiveAudio = true,
@@ -312,6 +314,7 @@ public sealed partial class AndroidSession : IAsyncDisposable
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(stop);
                 cts.CancelAfter(def.Timeout);
                 lock (_sync) _running[call.Id] = cts;
+                VoxAccessibilityService.BeginOwnAction();
                 try
                 {
                     result = await def.Handler(call.Args, cts.Token).ConfigureAwait(false);
@@ -327,6 +330,7 @@ public sealed partial class AndroidSession : IAsyncDisposable
                 }
                 finally
                 {
+                    VoxAccessibilityService.EndOwnAction();
                     lock (_sync) _running.Remove(call.Id);
                 }
             }
@@ -350,11 +354,15 @@ public sealed partial class AndroidSession : IAsyncDisposable
     /// </summary>
     private async Task<(ToolResult, byte[]?, string?)> AfterStepAsync(string name, ToolDefinition def, ToolResult result)
     {
+        if (def.ScreenSettleMs > 0) await Task.Delay(def.ScreenSettleMs).ConfigureAwait(false);
+        // An app or page that opens takes a moment to come to the front: wait for it before deciding where we are.
+        var opening = Stopwatch.StartNew();
+        while (CheckPlace().Look != Look.Ok && opening.ElapsedMilliseconds < def.WaitForChangeMs)
+            await Task.Delay(150).ConfigureAwait(false);
         if (CheckPlace() is { Look: not Look.Ok } place) return Arrived(name, result, place);
         if (!def.RefreshScreen || _screen is not { } screen) return (result, null, null);
         try
         {
-            if (def.ScreenSettleMs > 0) await Task.Delay(def.ScreenSettleMs).ConfigureAwait(false);
             var shot = await screen.TakeAsync().ConfigureAwait(false);
             var waited = Stopwatch.StartNew();
             while (!def.AlwaysSendScreen && !screen.ChangedSinceSent(shot) && waited.ElapsedMilliseconds < def.WaitForChangeMs && CheckPlace().Look == Look.Ok)

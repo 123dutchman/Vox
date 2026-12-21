@@ -50,12 +50,21 @@ public sealed partial class AndroidSession : IPhonePolicy
     /// <summary>Test mode: the websites Vox may open (no account, no personal feed).</summary>
     public static readonly string[] TestSites = ["wikipedia.org", "example.com"];
 
-    /// <summary>Test mode (on by default in the trial version), see <see cref="TestApps"/>.</summary>
+    /// <summary>Test mode (on by default in the trial version), see <see cref="TestApps"/>. Always on for tests from the PC.</summary>
     public bool TestMode
     {
-        get => Prefs.GetBoolean("testmode", true);
+        get => ForceTestMode || Prefs.GetBoolean("testmode", true);
         set => Prefs.Edit()!.PutBoolean("testmode", value)!.Apply();
     }
+
+    /// <summary>The user's setting for test mode, without the override for tests from the PC.</summary>
+    public bool TestModeSetting => Prefs.GetBoolean("testmode", true);
+
+    /// <summary>
+    /// Set by the debug command for a request from the PC: test mode applies until the next request typed or spoken by
+    /// the user, whatever the switch in the app says (the user's setting itself is not changed).
+    /// </summary>
+    internal bool ForceTestMode { get; set; }
 
     private ISharedPreferences Prefs => _context.GetSharedPreferences("vox", FileCreationMode.Private)!;
 
