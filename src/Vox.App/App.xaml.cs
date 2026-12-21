@@ -18,6 +18,7 @@ public partial class App : System.Windows.Application
     private TrayIcon? _tray;
     private GlobalHotkeys? _hotkeys;
     private MouseWatcher? _mouseWatcher;
+    private UiWatchdog? _uiWatchdog;
     private bool _settingsOpen;
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -79,6 +80,7 @@ public partial class App : System.Windows.Application
 
         InstallHotkeys();
         var session = _session;
+        _uiWatchdog = new UiWatchdog(Dispatcher);
         _mouseWatcher = new MouseWatcher(() => session.IsWorkingOnScreen, () => Dispatcher.BeginInvoke(session.StopForMouse));
 
         try
@@ -176,6 +178,7 @@ public partial class App : System.Windows.Application
     private async void Quit()
     {
         VoxLog.Write("Vox stopt");
+        _uiWatchdog?.Dispose();
         _hotkeys?.Dispose();
         _mouseWatcher?.Dispose();
         _tray?.Dispose();

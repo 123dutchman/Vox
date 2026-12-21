@@ -83,6 +83,8 @@ internal static class Native
 
     public static bool IsDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
+    public static long GetExStyle(IntPtr hwnd) => GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+
     public static void SetExStyle(IntPtr hwnd, int add, int remove)
     {
         long style = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();

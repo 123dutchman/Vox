@@ -620,11 +620,58 @@ public partial class OverlayWindow : Window
         _ = _session.SendTextAsync(text);
     }
 
-    /// <summary>Lets mouse clicks pass through the overlay (the background task clicks what lies under it).</summary>
+    // Click-through is asked for by every action that clicks under the overlay; several can overlap (a background task
+    // and the conversation model). Counted, so the last one to finish turns it off, and guarded by a timer: the
+    // overlay must never stay unclickable (it holds the stop button).
+    private int _clickThroughCount;
+    private DateTime _clickThroughSinceUtc;
+    private DispatcherTimer? _clickThroughGuard;
+    private static readonly TimeSpan MaxClickThrough = TimeSpan.FromSeconds(15);
+
+    /// <summary>Lets mouse clicks pass through the overlay (Vox clicks what lies under it). Always called in pairs.</summary>
     public void SetClickThrough(bool on)
     {
         if (_hwnd == IntPtr.Zero) return;
+        if (on)
+        {
+            if (_clickThroughCount++ == 0) _clickThroughSinceUtc = DateTime.UtcNow;
+            ApplyClickThrough(true);
+            _clickThroughGuard ??= NewClickThroughGuard();
+            _clickThroughGuard.Start();
+        }
+        else if (_clickThroughCount > 0 && --_clickThroughCount == 0) ApplyClickThrough(false);
+    }
+
+    private void ApplyClickThrough(bool on) =>
         Native.SetExStyle(_hwnd, on ? Native.WS_EX_TRANSPARENT : 0, on ? 0 : Native.WS_EX_TRANSPARENT);
+
+    private bool IsClickThrough => (Native.GetExStyle(_hwnd) & Native.WS_EX_TRANSPARENT) != 0;
+
+    /// <summary>Every second: click-through that outlived its actions (or lasts too long) is undone and logged.</summary>
+    private DispatcherTimer NewClickThroughGuard()
+    {
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        t.Tick += (_, _) =>
+        {
+            if (_hwnd == IntPtr.Zero) return;
+            if (_clickThroughCount == 0)
+            {
+                if (IsClickThrough)
+                {
+                    VoxLog.Write("Overlay liet klikken door zonder lopende actie; hersteld");
+                    ApplyClickThrough(false);
+                }
+                t.Stop();
+            }
+            else if (DateTime.UtcNow - _clickThroughSinceUtc > MaxClickThrough)
+            {
+                VoxLog.Write($"Overlay liet al {(DateTime.UtcNow - _clickThroughSinceUtc).TotalSeconds:0} s klikken door ({_clickThroughCount} actie(s) open); hersteld");
+                _clickThroughCount = 0;
+                ApplyClickThrough(false);
+                t.Stop();
+            }
+        };
+        return t;
     }
 
     private void OnToolStarted(ToolActivity a)
