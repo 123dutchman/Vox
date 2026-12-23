@@ -1,0 +1,207 @@
+<Window x:Class="Vox.App.ProjectChatWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Vox.App"
+        Title="Vox: projectgesprek"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="CanResizeWithGrip"
+        ShowActivated="False"
+        ShowInTaskbar="True"
+        Width="560" Height="760" MinWidth="380" MinHeight="320"
+        UseLayoutRounding="True"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        FontSize="14.5"
+        Foreground="#E8E8EC">
+    <Window.Resources>
+        <FontFamily x:Key="Mono">Consolas, Cascadia Mono</FontFamily>
+        <Style x:Key="HeaderCombo" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="8,3" />
+            <Setter Property="Focusable" Value="False" />
+        </Style>
+        <Style x:Key="PrimaryChoice" TargetType="Button" BasedOn="{StaticResource ChatButton}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="#E8E8EC" CornerRadius="6" Padding="12,4" TextElement.Foreground="#191A20">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <!-- The background gets its transparency in ApplyTransparency; everything on it is a light or dark veil, so it follows. -->
+    <Border x:Name="Shell" CornerRadius="10" Background="#F2191A20" BorderBrush="#40FFFFFF" BorderThickness="1">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="FlowsColumn" Width="0" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <!-- Flows: unfolds to the left of the chat. -->
+            <Border x:Name="FlowsBorder" Grid.Column="0" BorderBrush="#30FFFFFF" BorderThickness="0,0,1,0" Visibility="Collapsed">
+                <local:ProjectFlowsPanel x:Name="FlowsPanel" />
+            </Border>
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Title bar: drag to move. -->
+            <Grid x:Name="TitleBar" Grid.Row="0" Margin="18,12,10,0" Background="Transparent">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <DockPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="16" Margin="0,1,8,0" Foreground="#9FB4FF" VerticalAlignment="Center" />
+                    <TextBlock x:Name="ProjectName" FontSize="16" FontWeight="SemiBold" Text="Project" MaxWidth="190" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock x:Name="BusyText" DockPanel.Dock="Right" Margin="12,2,0,0" FontSize="13" Foreground="#F5C451" VerticalAlignment="Center" Visibility="Collapsed" />
+                    <TextBlock x:Name="ConversationTitle" Margin="10,2,0,0" FontSize="13" Foreground="{StaticResource SubtleText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                </DockPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button x:Name="FlowsButton" Style="{StaticResource ChatButton}" Margin="0,0,6,0" Padding="0" VerticalAlignment="Center" ToolTip="Flows: happy en unhappy flows die Claude in je app doorloopt">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE9D5;" FontSize="11" Margin="0,1,6,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Flows" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="StopButton" Style="{StaticResource IconButton}" Content="&#xE71A;" ToolTip="Noodstop: Claude onderbreken" Foreground="#FF8A8A" />
+                    <Button x:Name="HistoryButton" Style="{StaticResource IconButton}" Content="&#xE81C;" ToolTip="Gesprekken in dit project, ook die uit Claude Code" />
+                    <Button x:Name="NewButton" Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="Nieuw gesprek in dit project (het huidige blijft bewaard)" />
+                    <Button x:Name="PinButton" Style="{StaticResource IconButton}" Content="&#xE718;" ToolTip="Altijd bovenop" />
+                    <Button x:Name="CloseButton" Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="Verbergen (terug via het projectmenu)" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Model, effort, scope and context. -->
+            <Grid Grid.Row="1" Margin="18,8,18,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ComboBox x:Name="ModelBox" Grid.Column="0" Style="{StaticResource HeaderCombo}" ToolTip="Model voor projectwerk" />
+                <ComboBox x:Name="EffortBox" Grid.Column="1" Style="{StaticResource HeaderCombo}" ToolTip="Denkniveau">
+                    <ComboBoxItem Content="Laag" Tag="low" />
+                    <ComboBoxItem Content="Gemiddeld" Tag="medium" />
+                    <ComboBoxItem Content="Hoog" Tag="high" />
+                    <ComboBoxItem Content="Zeer hoog" Tag="xhigh" />
+                </ComboBox>
+                <ComboBox x:Name="ScopeBox" Grid.Column="2" Style="{StaticResource HeaderCombo}" ToolTip="Wat Claude mag bedienen">
+                    <ComboBoxItem Content="Alleen project" Tag="project" />
+                    <ComboBoxItem Content="Hele computer" Tag="all" />
+                </ComboBox>
+                <StackPanel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="6,0,0,0"
+                            ToolTip="Grootte van het gesprek; bij 400k vat Claude het samen">
+                    <TextBlock x:Name="ContextText" FontSize="12" Foreground="{StaticResource SubtleText}" HorizontalAlignment="Right" />
+                    <Border Width="90" Height="4" CornerRadius="2" Background="#30FFFFFF" HorizontalAlignment="Right" Margin="0,3,0,0">
+                        <Border x:Name="ContextBar" HorizontalAlignment="Left" Width="0" CornerRadius="2" Background="#7FA2FF" />
+                    </Border>
+                </StackPanel>
+            </Grid>
+
+            <!-- Changed files. -->
+            <Expander x:Name="FilesExpander" Style="{StaticResource QuietExpander}" Grid.Row="2" Margin="10,8,10,0" Visibility="Collapsed">
+                <Expander.Header>
+                    <TextBlock x:Name="FilesHeader" FontSize="13.5" Text="Gewijzigde bestanden" />
+                </Expander.Header>
+                <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="FilesPanel" Margin="8,2,8,4" />
+                </ScrollViewer>
+            </Expander>
+
+            <!-- The conversation. -->
+            <ScrollViewer x:Name="Scroll" Grid.Row="3" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="EntriesPanel" Margin="18,4,18,14" />
+            </ScrollViewer>
+            <TextBlock x:Name="EmptyText" Grid.Row="3" Margin="24" TextWrapping="Wrap" Foreground="{StaticResource SubtleText}" VerticalAlignment="Top"
+                       Text="Nog geen gesprek in dit project. Typ hieronder of in de balk van Vox wat Claude moet doen." />
+
+            <!-- All conversations of the project, over the chat. -->
+            <local:ProjectConversationsPanel x:Name="ConversationsPanel" Grid.Row="2" Grid.RowSpan="2" Margin="1,8,1,0" Visibility="Collapsed" />
+
+            <!-- Reading a conversation of the user's own Claude Code. -->
+            <Border x:Name="ViewBanner" Grid.Row="4" Margin="12,6,12,0" Padding="12,9" CornerRadius="8" Background="#267FA2FF" Visibility="Collapsed">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ViewBannerText" TextWrapping="Wrap" FontSize="13.5" VerticalAlignment="Center" />
+                    <Button x:Name="ContinueButton" Grid.Column="1" Style="{StaticResource ChatButton}" Content="Verdergaan" Margin="10,0,0,0" VerticalAlignment="Center" ToolTip="Verdergaan in een kopie; het gesprek in Claude Code blijft ongewijzigd" />
+                    <Button x:Name="BackButton" Grid.Column="2" Style="{StaticResource ChatButton}" Content="Terug" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="Terug naar het gesprek in Vox" />
+                </Grid>
+            </Border>
+
+            <!-- Claude's question at the end of a task, with answers to click. -->
+            <Border x:Name="NextCard" Grid.Row="5" Margin="12,6,12,2" Padding="14,11,8,8" CornerRadius="8" Background="#0EFFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1" Visibility="Collapsed">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock x:Name="NextRecap" TextWrapping="Wrap" FontSize="13.5" LineHeight="20" Foreground="{StaticResource SubtleText}" Margin="0,0,0,6" />
+                        <TextBlock x:Name="NextQuestion" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,8" />
+                        <WrapPanel x:Name="NextButtons" />
+                    </StackPanel>
+                    <Button x:Name="NextClose" Grid.Column="1" Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="11" Width="24" Height="24" VerticalAlignment="Top" ToolTip="Vraag sluiten; typen kan altijd nog" />
+                </Grid>
+            </Border>
+
+            <!-- Input. -->
+            <Grid Grid.Row="6" Margin="14,6,22,10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="InputBox" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="140" VerticalScrollBarVisibility="Auto"
+                         ToolTip="Enter verstuurt, Shift+Enter is een nieuwe regel. Tijdens het werk stuurt dit Claude bij." />
+                <Button x:Name="SendButton" Grid.Column="1" Style="{StaticResource IconButton}" Content="&#xE724;" Margin="6,0,0,0" VerticalAlignment="Bottom" ToolTip="Versturen" />
+                <ComboBox x:Name="PermissionBox" Grid.Row="1" Style="{StaticResource HeaderCombo}" HorizontalAlignment="Left" Margin="0,6,0,0"
+                          ToolTip="Vragen: je bevestigt opdrachten zelf (bouwen en testen kan vrij).&#x0a;Auto: gewone opdrachten gaan door; een automatische controle houdt riskante tegen.&#x0a;Versturen, onherstelbaar weggooien en belangrijke stappen op het scherm bevestig je altijd zelf.">
+                    <ComboBoxItem Content="Toestemming vragen" Tag="ask" />
+                    <ComboBoxItem Content="Auto-modus" Tag="auto" />
+                </ComboBox>
+                <Button x:Name="TransparencyButton" Grid.Row="1" Style="{StaticResource ChatButton}" Content="Transparantie" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,6,0,0"
+                        ToolTip="Hoe doorzichtig de achtergrond van dit venster is" />
+                <Popup x:Name="TransparencyPopup" PlacementTarget="{Binding ElementName=TransparencyButton}" Placement="Top" VerticalOffset="-6" StaysOpen="False" AllowsTransparency="True">
+                    <Border Width="260" Background="#262831" BorderBrush="#40FFFFFF" BorderThickness="1" CornerRadius="8" Padding="14,10,14,10">
+                        <StackPanel TextElement.Foreground="#E8E8EC">
+                            <DockPanel>
+                                <TextBlock x:Name="TransparencyValue" DockPanel.Dock="Right" FontSize="13.5" />
+                                <TextBlock Text="Transparantie" FontSize="13.5" FontWeight="SemiBold" />
+                            </DockPanel>
+                            <Slider x:Name="TransparencySlider" Minimum="0" SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,6,0,2" />
+                            <TextBlock Text="Alleen de achtergrond; de tekst blijft helder." FontSize="12.5" Foreground="{StaticResource SubtleText}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </Popup>
+            </Grid>
+        </Grid>
+        </Grid>
+    </Border>
+</Window>

@@ -59,8 +59,8 @@ public sealed class ClaudeCli : IAsyncDisposable
     /// <summary>
     /// Projectmodus: Claude Code in the project folder with its own file and terminal tools, the project's CLAUDE.md and
     /// settings, and the conversation kept for next time. Still none of the user's own settings, plugins, hooks or MCP
-    /// servers, and no MCP servers of the project: only Vox's. Edits inside the folder go without asking; whatever the
-    /// CLI would ask the user is refused for now (Vox does not answer such questions yet), except the safe commands.
+    /// servers, and no MCP servers of the project: only Vox's. Edits inside the folder and the safe commands go without
+    /// asking; whatever the CLI would ask the user comes to Vox (<see cref="ClaudePermissions"/>).
     /// </summary>
     private static List<string> InProject(string model, string promptFile, string mcpFile, bool webSearch, ClaudeProjectOptions p)
     {
@@ -69,7 +69,8 @@ public sealed class ClaudeCli : IAsyncDisposable
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
             "--model", model, "--effort", p.Effort,
             "--tools", webSearch ? "Read,Edit,Write,Glob,Grep,Bash,WebSearch" : "Read,Edit,Write,Glob,Grep,Bash",
-            "--permission-mode", "acceptEdits", "--permission-prompts", "none",
+            // What the CLI would ask comes to Vox as a control_request (can_use_tool) and goes to the popup.
+            "--permission-mode", p.Auto ? "auto" : "acceptEdits", "--permission-prompt-tool", "stdio",
             "--allowedTools", $"mcp__{VoxMcpServer.Name}",
         };
         if (webSearch) args.Add("WebSearch");
@@ -78,12 +79,14 @@ public sealed class ClaudeCli : IAsyncDisposable
         [
             "--setting-sources", "project",
             // Deleting and git commands that throw work away: always a question, also inside the folder.
-            "--settings", ClaudeProject.SettingsJson(),
+            "--settings", ClaudeProject.SettingsJson(p.Folder, p.Auto),
             "--strict-mcp-config", "--mcp-config", mcpFile, "--disable-slash-commands",
             // Vox's instructions after those of Claude Code, also when a kept conversation continues.
             "--append-system-prompt-file", promptFile, "--system-prompt-snapshot", "off",
         ]);
         if (p.ResumeId is { Length: > 0 } id) args.AddRange(["--resume", id]);
+        // The CLI refuses a conversation of another account or organisation unless it goes on in a copy. Vox asks the user first.
+        if (p.Fork && p.ResumeId is { Length: > 0 }) args.Add("--fork-session");
         return args;
     }
 
@@ -119,6 +122,10 @@ public sealed class ClaudeCli : IAsyncDisposable
         };
         foreach (var a in Arguments(model, promptFile, mcpFile, webSearch, effort, project)) psi.ArgumentList.Add(a);
         ClaudeAccounts.Apply(psi.Environment, account);
+        // Working on Vox itself: a Vox that Claude starts to test gets its own settings, logs and memory.
+        if (project is not null && ClaudeProject.IsVoxItself(project.Folder)) psi.Environment[VoxPaths.DataDirVariable] = ClaudeProject.TestVoxDataDir;
+        // Projectmodus: the CLI compacts the conversation at this size instead of near the full million tokens.
+        if (project is not null) psi.Environment["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = ClaudeProject.CompactWindowTokens.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var process = Process.Start(psi) ?? throw new InvalidOperationException("De Claude-CLI startte niet.");
         var cli = new ClaudeCli(process, promptFile, mcpFile);
         _ = Task.Run(cli.ReadAsync);
@@ -157,13 +164,45 @@ public sealed class ClaudeCli : IAsyncDisposable
     }
 
     /// <summary>Sends a user message: text and images (content blocks of the Messages API).</summary>
-    public void Send(JsonArray content)
+    public void Send(JsonArray content) => Write(new JsonObject
     {
-        var line = new JsonObject
-        {
-            ["type"] = "user",
-            ["message"] = new JsonObject { ["role"] = "user", ["content"] = content },
-        }.ToJsonString();
+        ["type"] = "user",
+        ["message"] = new JsonObject { ["role"] = "user", ["content"] = content },
+    });
+
+    /// <summary>The process id of the CLI (its children are the programs Claude started).</summary>
+    public int ProcessId { get { try { return _process.Id; } catch { return 0; } } }
+
+    /// <summary>Answers a control_request of the CLI (e.g. can_use_tool).</summary>
+    public void Respond(string requestId, JsonObject response) => Write(new JsonObject
+    {
+        ["type"] = "control_response",
+        ["response"] = new JsonObject { ["subtype"] = "success", ["request_id"] = requestId, ["response"] = response },
+    });
+
+    private int _controlNumber;
+
+    /// <summary>Stops the current turn (a running command too); the conversation stays.</summary>
+    public void Interrupt() => Write(new JsonObject
+    {
+        ["type"] = "control_request",
+        ["request_id"] = "vox-" + Interlocked.Increment(ref _controlNumber),
+        ["request"] = new JsonObject { ["subtype"] = "interrupt" },
+    });
+
+    public const string ModeRequest = "vox-mode";
+
+    /// <summary>Asks the running CLI for a permission mode; a control_response with <see cref="ModeRequest"/> says whether it has it.</summary>
+    public void SetPermissionMode(string mode) => Write(new JsonObject
+    {
+        ["type"] = "control_request",
+        ["request_id"] = ModeRequest,
+        ["request"] = new JsonObject { ["subtype"] = "set_permission_mode", ["mode"] = mode },
+    });
+
+    private void Write(JsonObject message)
+    {
+        var line = message.ToJsonString();
         lock (_write)
         {
             if (HasExited) throw new InvalidOperationException("De Claude-CLI is gestopt.");
@@ -241,6 +280,18 @@ public sealed class ClaudeCli : IAsyncDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        // Programs Claude started (a test app, a dev server) would outlive a CLI that exits by itself: note them first.
+        var started = new List<int>();
+        DateTime cliStart = DateTime.MinValue;
+        try
+        {
+            if (!_process.HasExited)
+            {
+                cliStart = _process.StartTime;
+                started = Tools.ProjectWindowGuard.Descendants(_process.Id);
+            }
+        }
+        catch { }
         try { _process.StandardInput.Close(); } catch { }
         try
         {
@@ -252,8 +303,25 @@ public sealed class ClaudeCli : IAsyncDisposable
             }
         }
         catch { }
+        StopLeftovers(started, cliStart);
         _process.Dispose();
         try { File.Delete(_promptFile); } catch { }
         try { File.Delete(_mcpFile); } catch { }
+    }
+
+    /// <summary>Stops the programs the CLI started that still run (only those younger than the CLI: no reused ids).</summary>
+    private static void StopLeftovers(List<int> pids, DateTime cliStart)
+    {
+        foreach (var pid in pids)
+        {
+            try
+            {
+                using var p = Process.GetProcessById(pid);
+                if (p.HasExited || p.StartTime < cliStart) continue;
+                VoxLog.Write($"Programma dat Claude startte opgeruimd: {p.ProcessName} ({pid})");
+                p.Kill(entireProcessTree: true);
+            }
+            catch { }
+        }
     }
 }

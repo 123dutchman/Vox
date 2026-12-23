@@ -40,7 +40,8 @@ public sealed class ClaudeProjectTests : IDisposable
         Assert.Equal("Read,Edit,Write,Glob,Grep,Bash", After(args, "--tools"));
         Assert.Equal("medium", After(args, "--effort"));   // the project's effort, not the spoken one
         Assert.Equal("acceptEdits", After(args, "--permission-mode"));
-        Assert.Equal("none", After(args, "--permission-prompts")); // what would need a question is refused
+        Assert.Equal("stdio", After(args, "--permission-prompt-tool")); // what needs a question comes to Vox
+        Assert.DoesNotContain("--permission-prompts", args);
         Assert.Equal("project", After(args, "--setting-sources"));  // CLAUDE.md and the project's settings, not ~/.claude
         Assert.Contains("--strict-mcp-config", args);                // only Vox's MCP server, not the project's .mcp.json
         Assert.Equal("m.json", After(args, "--mcp-config"));
@@ -64,6 +65,7 @@ public sealed class ClaudeProjectTests : IDisposable
         Assert.Contains("Bash(git push *)", ask);
         Assert.Contains("Bash(git reset *)", ask);
         Assert.DoesNotContain(ask, rule => ClaudeProject.SafeCommandRules.Contains(rule));
+        Assert.Null(JsonNode.Parse(After(args, "--settings"))!["permissions"]!["deny"]); // only for Vox itself
     }
 
     [Fact]
@@ -137,8 +139,13 @@ public sealed class ClaudeProjectTests : IDisposable
 
         Directory.Delete(b);
         Assert.Equal(new[] { a.ToUpperInvariant() }, ClaudeProject.Recent()); // a folder that is gone is left out
-        for (int i = 0; i < 12; i++) ClaudeProject.Touch(NewFolder("p" + i));
-        Assert.Equal(8, ClaudeProject.Recent().Count);
+        for (int i = 0; i < 15; i++) ClaudeProject.Touch(NewFolder("p" + i));
+        Assert.Equal(12, ClaudeProject.Recent().Count);
+
+        var last = ClaudeProject.Recent()[0];
+        ClaudeProject.ForgetRecent(last + Path.DirectorySeparatorChar);
+        Assert.DoesNotContain(last, ClaudeProject.Recent(), StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(11, ClaudeProject.Recent().Count);
     }
 
     [Fact]
@@ -166,6 +173,68 @@ public sealed class ClaudeProjectTests : IDisposable
         Assert.Null(JsonNode.Parse(File.ReadAllText(ClaudeProject.StorePathOverride!))!["sessions"]![ClaudeProject.Key(folder, "")]);
     }
 
+
+    [Fact]
+    public void A_conversation_from_claude_code_continues_in_a_fork_only_the_first_time()
+    {
+        var folder = NewFolder("app3");
+        string copy = Guid.NewGuid().ToString(), own = Guid.NewGuid().ToString();
+        ClaudeProject.SaveImported(folder, "", copy, "Knop blauw maken");
+        Assert.True(ClaudeProject.NeedsFork(folder, "", copy));
+        ClaudeProject.SelectConversation(folder, "", copy); // chosen again from the list before the first request
+        Assert.True(ClaudeProject.NeedsFork(folder, "", copy));
+        ClaudeProject.SaveConversation(folder, "", own, replaces: copy); // the CLI made its own
+        Assert.False(ClaudeProject.NeedsFork(folder, "", own));
+        Assert.Equal([own], ClaudeProject.KnownIds(folder, ""));
+
+        List<string> Args(bool fork) => ClaudeCli.Arguments("m", "p", "c", false, "low", new ClaudeProjectOptions(folder, "medium", false, copy, Fork: fork));
+        Assert.Contains("--fork-session", Args(true));
+        Assert.DoesNotContain("--fork-session", Args(false));
+    }
+
+    [Fact]
+    public void Older_conversations_stay_in_the_list_to_go_back_to()
+    {
+        var folder = NewFolder("app2");
+        var config = NewFolder("config2");
+        var dir = Path.Combine(config, "projects", "D--app2");
+        Directory.CreateDirectory(dir);
+        string Conversation(string request, DateTime used)
+        {
+            var id = Guid.NewGuid().ToString();
+            var file = Path.Combine(dir, id + ".jsonl");
+            File.WriteAllText(file,
+                "{\"type\":\"user\",\"isMeta\":true,\"message\":{\"role\":\"user\",\"content\":\"<command-name>x</command-name>\"}}\n" +
+                "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"" + request + "\"}}\n");
+            File.SetLastWriteTimeUtc(file, used);
+            return id;
+        }
+        var a = Conversation("Maak de opslaan-knop blauw", DateTime.UtcNow.AddHours(-2));
+        var b = Conversation("Schrijf tests voor de login", DateTime.UtcNow.AddMinutes(-5));
+        var account = "";
+
+        ClaudeProject.SaveConversation(folder, account, a);
+        ClaudeProject.ForgetConversation(folder, account); // "Nieuw gesprek"
+        ClaudeProject.SaveConversation(folder, account, b);
+        var list = ClaudeProject.Conversations(folder, account, configDir: config);
+        Assert.Equal([b, a], list.Select(c => c.Id));
+        Assert.Equal(["Schrijf tests voor de login", "Maak de opslaan-knop blauw"], list.Select(c => c.Title));
+        Assert.True(list[0].Current);
+        Assert.False(list[1].Current);
+
+        ClaudeProject.SelectConversation(folder, account, a); // back to the older one
+        Assert.True(ClaudeProject.Conversations(folder, account, configDir: config).Single(c => c.Id == a).Current);
+
+        // The CLI gave the resumed conversation a new id: still one entry.
+        var a2 = Conversation("Maak de opslaan-knop blauw", DateTime.UtcNow);
+        ClaudeProject.SaveConversation(folder, account, a2, replaces: a);
+        Assert.Equal([a2, b], ClaudeProject.Conversations(folder, account, configDir: config).Select(c => c.Id));
+
+        ClaudeProject.RemoveConversation(folder, account, b);
+        Assert.Equal([a2], ClaudeProject.Conversations(folder, account, configDir: config).Select(c => c.Id));
+        ClaudeProject.RemoveConversation(folder, account, a2); // the current one: the next request starts fresh
+        Assert.Empty(ClaudeProject.Conversations(folder, account, configDir: config));
+    }
     [Fact]
     public void The_projectmodus_applies_only_when_claude_talks_through_the_subscription()
     {

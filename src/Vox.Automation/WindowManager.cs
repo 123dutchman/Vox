@@ -134,6 +134,16 @@ public static class WindowManager
         return fg?.ProcessName is "LockApp" or "LogonUI" or "consent";
     }
 
+    /// <summary>The window that has the keyboard now (zero when none).</summary>
+    public static IntPtr ForegroundHandle() => Win32.GetForegroundWindow();
+
+    /// <summary>The process that owns the window (0 when unknown).</summary>
+    public static int ProcessOf(IntPtr h)
+    {
+        Win32.GetWindowThreadProcessId(h, out uint pid);
+        return (int)pid;
+    }
+
     public static bool IsOwnWindow(IntPtr h)
     {
         Win32.GetWindowThreadProcessId(h, out uint pid);

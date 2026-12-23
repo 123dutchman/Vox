@@ -1,7 +1,7 @@
 namespace Vox.Shared;
 
 /// <summary>The kinds of steps Vox lets the user confirm first: they reach other people, keep or destroy work, or cost money.</summary>
-public enum ImportantKind { Send, Save, Delete, Buy, Other }
+public enum ImportantKind { Send, Save, Delete, Buy, Other, Command, OutsideProject }
 
 /// <summary>A step that waits for the user's yes: what kind it is and, in words, what Vox is about to do.</summary>
 public sealed record ImportantAction(ImportantKind Kind, string What)
@@ -12,6 +12,8 @@ public sealed record ImportantAction(ImportantKind Kind, string What)
         ImportantKind.Save => "Opslaan?",
         ImportantKind.Delete => "Verwijderen?",
         ImportantKind.Buy => "Kopen of betalen?",
+        ImportantKind.Command => "Opdracht uitvoeren?",
+        ImportantKind.OutsideProject => "Buiten het project?",
         _ => "Deze stap toestaan?",
     };
 }

@@ -432,6 +432,9 @@ public sealed class UiAutomation
         var el = e.Element ?? throw new InvalidOperationException("Element zonder referentie.");
         if (button == MouseButton.Left && clicks == 1 && !PreferMouse)
         {
+            // No mouse is needed here, but the pointer still goes there, so the user sees what Vox clicks.
+            if (MouseInput.ShowMovement && await Task.Run(() => CurrentRect(el), ct).ConfigureAwait(false) is { Width: > 0, Height: > 0 } r)
+                await MouseInput.GlideAsync(new Point(r.X + r.Width / 2, r.Y + r.Height / 2), ct).ConfigureAwait(false);
             var viaPattern = await Task.Run(() => TryPatternClick(el, e), ct).ConfigureAwait(false);
             if (viaPattern is not null) return viaPattern;
         }

@@ -1,0 +1,96 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Colours, cards and texts shared by the settings window and the setup wizard. -->
+    <SolidColorBrush x:Key="PageBackground" Color="#202227" />
+    <SolidColorBrush x:Key="SidebarBackground" Color="#191A1F" />
+    <!-- Dark, like the rest of Vox (the app runs in the dark Fluent theme) -->
+    <SolidColorBrush x:Key="Accent" Color="#5B7CFA" />
+    <SolidColorBrush x:Key="AccentSoft" Color="#2C3558" />
+    <SolidColorBrush x:Key="CardBackground" Color="#2A2C33" />
+    <SolidColorBrush x:Key="CardBorder" Color="#3A3D47" />
+    <SolidColorBrush x:Key="Muted" Color="#A3A7B3" />
+    <SolidColorBrush x:Key="Text" Color="#F1F2F5" />
+
+    <!-- Labels, hints and headings inside the pages -->
+    <Style x:Key="Label" TargetType="TextBlock">
+        <Setter Property="Margin" Value="0,14,0,5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style x:Key="Hint" TargetType="TextBlock">
+        <Setter Property="Margin" Value="0,5,0,0" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource Muted}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <!-- A hint that belongs to the checkbox above it -->
+    <Style x:Key="CheckHint" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+        <Setter Property="Margin" Value="24,3,0,0" />
+    </Style>
+    <Style x:Key="PageTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="22" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Margin" Value="0,0,0,4" />
+    </Style>
+    <Style x:Key="PageIntro" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource Muted}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Margin" Value="0,0,0,14" />
+    </Style>
+    <Style x:Key="CardTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Margin" Value="0,0,0,2" />
+    </Style>
+    <Style x:Key="Card" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource CardBackground}" />
+        <Setter Property="BorderBrush" Value="{StaticResource CardBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="18,14,18,16" />
+        <Setter Property="Margin" Value="0,0,0,12" />
+    </Style>
+    <!-- Built on the theme's own control styles, so lists, popups and text keep the right colours -->
+    <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+        <Setter Property="Margin" Value="0,10,0,0" />
+    </Style>
+    <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+    <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}" />
+    <Style TargetType="PasswordBox" BasedOn="{StaticResource {x:Type PasswordBox}}" />
+
+    <Style x:Key="AccentButton" TargetType="Button">
+        <Setter Property="Foreground" Value="White" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="B" Background="{StaticResource Accent}" CornerRadius="4" Padding="20,6">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="B" Property="Background" Value="#2F4BC0" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="B" Property="Background" Value="#26409F" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="B" Property="Opacity" Value="0.5" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Page: a scrolling column of cards -->
+    <Style x:Key="Page" TargetType="ScrollViewer">
+        <Setter Property="TextElement.FontWeight" Value="Normal" />
+        <Setter Property="TextElement.Foreground" Value="{StaticResource Text}" />
+        <Setter Property="Background" Value="{StaticResource PageBackground}" />
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+        <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="Padding" Value="28,22,28,16" />
+    </Style>
+</ResourceDictionary>

@@ -7,6 +7,7 @@ using Vox.Vision;
 
 namespace Vox.Tests;
 
+[Collection("freshness")] // runs tools through the executor, which changes ScreenFreshness
 public class VisionTests
 {
     private static byte[] Frame(int w, int h, Action<byte[]>? paint = null)

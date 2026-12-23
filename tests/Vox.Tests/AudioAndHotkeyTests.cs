@@ -99,6 +99,15 @@ public class HotkeyTests
 
 public class SettingsTests
 {
+    [Theory]
+    [InlineData(0, 255)]
+    [InlineData(5, 242)]
+    [InlineData(80, 51)]
+    [InlineData(100, 51)] // never fully see-through: clicks would fall through the window
+    [InlineData(-20, 255)]
+    public void Chat_transparency_stays_in_range(int percent, int alpha) =>
+        Assert.Equal(alpha, new VoxSettings { ProjectChatTransparency = percent }.ProjectChatAlpha);
+
     [Fact]
     public void Clone_is_deep_and_preserves_enums()
     {

@@ -1,0 +1,400 @@
+<Window x:Class="Vox.App.SetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Vox instellen"
+        Width="940" Height="720" MinWidth="780" MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource PageBackground}" Foreground="{DynamicResource Text}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="PageStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- A step in the list on the left. Tag = its number, or a tick when done. -->
+            <Style x:Key="StepButton" TargetType="Button">
+                <Setter Property="Foreground" Value="{StaticResource Text}" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="{TemplateBinding Background}" CornerRadius="6" Margin="10,1" Padding="12,9">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Width="26" Foreground="{StaticResource Muted}" />
+                                    <ContentPresenter />
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.55" />
+                                    <Setter Property="Cursor" Value="Arrow" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- A choice as a card: the whole card is the radio button. Tag = icon. -->
+            <Style x:Key="ChoiceCard" TargetType="RadioButton">
+                <Setter Property="Margin" Value="0,0,0,10" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Foreground" Value="{StaticResource Text}" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Border x:Name="Bd" Background="{StaticResource CardBackground}" BorderBrush="{StaticResource CardBorder}" BorderThickness="2" CornerRadius="10" Padding="16,14">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="Icon" Text="{TemplateBinding Tag}" FontFamily="{StaticResource IconFont}" FontSize="22" Width="40" VerticalAlignment="Center" Foreground="{StaticResource Muted}" />
+                                    <ContentPresenter Grid.Column="1" VerticalAlignment="Center" />
+                                    <Grid Grid.Column="2" Width="20" Height="20" Margin="14,0,0,0" VerticalAlignment="Center">
+                                        <Ellipse x:Name="Ring" Stroke="{StaticResource Muted}" StrokeThickness="1.5" />
+                                        <Ellipse x:Name="Dot" Width="10" Height="10" Fill="{StaticResource Accent}" Visibility="Collapsed" />
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#30333C" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#8C91A0" />
+                                </Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Accent}" />
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoft}" />
+                                    <Setter TargetName="Icon" Property="Foreground" Value="#A9BAFF" />
+                                    <Setter TargetName="Ring" Property="Stroke" Value="{StaticResource Accent}" />
+                                    <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="ChoiceTitle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="16" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+            <Style x:Key="ChoiceText" TargetType="TextBlock">
+                <Setter Property="Margin" Value="0,3,0,0" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="Foreground" Value="#C9CCD6" />
+            </Style>
+            <Style x:Key="Badge" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Margin" Value="12,0,0,1" />
+                <Setter Property="VerticalAlignment" Value="Bottom" />
+                <Setter Property="Foreground" Value="#6FD08C" />
+            </Style>
+            <Style x:Key="Status" TargetType="TextBlock">
+                <Setter Property="Margin" Value="0,10,0,0" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="LevelBar" TargetType="ProgressBar">
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ProgressBar">
+                            <Grid>
+                                <Border x:Name="PART_Track" Background="{StaticResource CardBorder}" CornerRadius="4" />
+                                <Border x:Name="PART_Indicator" Background="#6FD08C" CornerRadius="4" HorizontalAlignment="Left" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="Command" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                <Setter Property="IsReadOnly" Value="True" />
+                <Setter Property="FontFamily" Value="Consolas" />
+                <Setter Property="Margin" Value="0,8,0,0" />
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- Steps on the left, built in code -->
+        <Border DockPanel.Dock="Left" Width="226" Background="{StaticResource SidebarBackground}" BorderBrush="{StaticResource CardBorder}" BorderThickness="0,0,1,0">
+            <StackPanel>
+                <TextBlock Text="Vox instellen" FontSize="19" FontWeight="SemiBold" Margin="22,24,16,18" />
+                <StackPanel x:Name="StepsPanel" />
+            </StackPanel>
+        </Border>
+
+        <!-- Buttons -->
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource SidebarBackground}" BorderBrush="{StaticResource CardBorder}" BorderThickness="0,1,0,0" Padding="28,14">
+            <DockPanel LastChildFill="True">
+                <Button x:Name="BackButton" Content="Terug" DockPanel.Dock="Left" Padding="18,6" />
+                <Button x:Name="NextButton" Content="Volgende" DockPanel.Dock="Right" IsDefault="True" Style="{StaticResource AccentButton}" MinWidth="120" MinHeight="34" />
+                <Button x:Name="CancelButton" Content="Annuleren" DockPanel.Dock="Right" Padding="16,6" Margin="0,0,8,0" />
+                <TextBlock x:Name="Message" Margin="16,0" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" Foreground="#FFB38A" />
+            </DockPanel>
+        </Border>
+
+        <Grid>
+            <!-- ============================================================ 1. AI-service -->
+            <ScrollViewer x:Name="ServicePage" Style="{StaticResource Page}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Welke AI wil je gebruiken?" />
+                    <TextBlock Style="{StaticResource PageIntro}" Text="Deze AI begrijpt je opdrachten en bedient de computer. Je kunt later altijd wisselen of combineren in de instellingen." />
+                    <RadioButton x:Name="GeminiCard" Style="{StaticResource ChoiceCard}" GroupName="Service" Tag="&#xE720;">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource ChoiceTitle}" Text="Gemini" />
+                                <TextBlock x:Name="GeminiBadge" Style="{StaticResource Badge}" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource ChoiceText}" Text="Praten en typen. Het snelst, en praat direct terug." />
+                            <TextBlock Style="{StaticResource Hint}" Text="Nodig: een API-sleutel van Google. Die maak je gratis aan." />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="ClaudeCard" Style="{StaticResource ChoiceCard}" GroupName="Service" Tag="&#xE943;">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource ChoiceTitle}" Text="Claude" />
+                                <TextBlock x:Name="ClaudeBadge" Style="{StaticResource Badge}" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource ChoiceText}" Text="Alleen typen. Nauwkeurig, en kan ook programmeren in je eigen projectmappen." />
+                            <TextBlock Style="{StaticResource Hint}" Text="Nodig: de Claude-CLI met een betaald Claude-abonnement, of een API-sleutel." />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="ChatGptCard" Style="{StaticResource ChoiceCard}" GroupName="Service" Tag="&#xE8BD;">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource ChoiceTitle}" Text="ChatGPT" />
+                                <TextBlock x:Name="ChatGptBadge" Style="{StaticResource Badge}" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource ChoiceText}" Text="Praten en typen. Elke opdracht duurt een paar seconden." />
+                            <TextBlock Style="{StaticResource Hint}" Text="Nodig: de Codex-CLI van OpenAI met je ChatGPT-abonnement." />
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ============================================================ 2. Verbinden -->
+            <ScrollViewer x:Name="ConnectPage" Style="{StaticResource Page}" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock x:Name="ConnectTitle" Style="{StaticResource PageTitle}" />
+                    <TextBlock x:Name="ConnectIntro" Style="{StaticResource PageIntro}" />
+
+                    <Border x:Name="GeminiPanel" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Text="Gemini" />
+                            <TextBlock Style="{StaticResource Label}" Text="API-sleutel" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <PasswordBox x:Name="GeminiKeyBox" />
+                                <Button x:Name="GeminiTestButton" Grid.Column="1" Content="Testen" Margin="8,0,0,0" />
+                                <Button x:Name="GeminiPageButton" Grid.Column="2" Content="Sleutel aanmaken…" Margin="8,0,0,0" />
+                            </Grid>
+                            <TextBlock x:Name="GeminiHint" Style="{StaticResource Hint}" />
+                            <TextBlock x:Name="GeminiStatus" Style="{StaticResource Status}" Visibility="Collapsed" />
+                            <StackPanel x:Name="HelperPanel">
+                                <TextBlock Style="{StaticResource Label}" Text="Wie bedient de computer?" />
+                                <ComboBox x:Name="HelperBox">
+                                    <ComboBoxItem Content="Gemini doet alles (snelst)" Tag="None" />
+                                    <ComboBoxItem Content="Gemini, en Claude voor lastige taken" Tag="ClaudeForTasks" />
+                                    <ComboBoxItem Content="Claude (nauwkeuriger, enkele seconden per stap)" Tag="Claude" />
+                                    <ComboBoxItem Content="ChatGPT (nauwkeuriger, enkele seconden per stap)" Tag="ChatGpt" />
+                                </ComboBox>
+                                <TextBlock Style="{StaticResource Hint}" Text="Kies je er een andere AI bij, dan verbind je die hieronder ook." />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border x:Name="ClaudePanel" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Text="Claude" />
+                            <TextBlock Style="{StaticResource Label}" Text="Claude gebruiken via" />
+                            <ComboBox x:Name="ClaudeAccessBox">
+                                <ComboBoxItem Content="Mijn Claude-abonnement (Claude-CLI, alleen voor eigen gebruik)" Tag="Subscription" />
+                                <ComboBoxItem Content="Een API-sleutel van Anthropic (betalen per gebruik)" Tag="ApiKey" />
+                            </ComboBox>
+                            <StackPanel x:Name="ClaudeInstallPanel">
+                                <TextBlock Style="{StaticResource Status}" Text="De Claude-CLI staat nog niet op deze pc. Vox kan hem installeren met de officiële opdracht van Anthropic. Je ziet in een apart venster wat er gebeurt." />
+                                <TextBox x:Name="ClaudeCommand" Style="{StaticResource Command}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button x:Name="ClaudeInstallButton" Content="Installeren" />
+                                    <Button x:Name="ClaudeRecheckButton" Content="Opnieuw zoeken" Margin="8,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                            <StackPanel x:Name="ClaudeAccountPanel">
+                                <TextBlock Style="{StaticResource Label}" Text="Account" />
+                                <ComboBox x:Name="ClaudeAccountBox" />
+                                <Button x:Name="ClaudeLoginButton" Content="Inloggen met een Claude-account" HorizontalAlignment="Left" Margin="0,10,0,0" />
+                            </StackPanel>
+                            <StackPanel x:Name="ClaudeKeyPanel">
+                                <TextBlock Style="{StaticResource Label}" Text="API-sleutel" />
+                                <PasswordBox x:Name="ClaudeKeyBox" />
+                                <TextBlock x:Name="ClaudeKeyHint" Style="{StaticResource Hint}" />
+                            </StackPanel>
+                            <TextBlock x:Name="ClaudeStatus" Style="{StaticResource Status}" Visibility="Collapsed" />
+                            <TextBlock Style="{StaticResource Label}" Text="Model" />
+                            <ComboBox x:Name="ClaudeModelBox" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border x:Name="ChatGptPanel" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Text="ChatGPT" />
+                            <StackPanel x:Name="ChatGptInstallPanel">
+                                <TextBlock Style="{StaticResource Status}" Text="De Codex-CLI staat nog niet op deze pc. Vox kan hem installeren met de officiële opdracht van OpenAI. Je ziet in een apart venster wat er gebeurt." />
+                                <TextBox x:Name="ChatGptCommand" Style="{StaticResource Command}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button x:Name="ChatGptInstallButton" Content="Installeren" />
+                                    <Button x:Name="ChatGptRecheckButton" Content="Opnieuw zoeken" Margin="8,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                            <TextBlock x:Name="ChatGptStatus" Style="{StaticResource Status}" Visibility="Collapsed" />
+                            <Button x:Name="ChatGptLoginButton" Content="Inloggen met ChatGPT" HorizontalAlignment="Left" Margin="0,10,0,0" />
+                            <TextBlock Style="{StaticResource Hint}" Text="Gebruik telt mee voor je ChatGPT-abonnement. Je hebt geen API-sleutel nodig." />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ============================================================ 3. Praten en typen -->
+            <ScrollViewer x:Name="TalkPage" Style="{StaticResource Page}" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Hoe wil je met Vox praten?" />
+                    <TextBlock x:Name="TalkIntro" Style="{StaticResource PageIntro}" />
+                    <StackPanel x:Name="ListenPanel">
+                        <RadioButton x:Name="ListenOnCard" Style="{StaticResource ChoiceCard}" GroupName="Listen" Tag="&#xE720;">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource ChoiceTitle}" Text="Handsfree" />
+                                <TextBlock Style="{StaticResource ChoiceText}" Text="Eén klik of sneltoets zet luisteren aan; daarna praat je gewoon." />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="ListenPttCard" Style="{StaticResource ChoiceCard}" GroupName="Listen" Tag="&#xE765;">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource ChoiceTitle}" Text="Toets ingedrukt houden" />
+                                <TextBlock Style="{StaticResource ChoiceText}" Text="Vox hoort je alleen zolang je de toets vasthoudt." />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="ListenOffCard" Style="{StaticResource ChoiceCard}" GroupName="Listen" Tag="&#xE70F;">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource ChoiceTitle}" Text="Alleen typen" />
+                                <TextBlock Style="{StaticResource ChoiceText}" Text="De microfoon blijft dicht." />
+                            </StackPanel>
+                        </RadioButton>
+                        <Border x:Name="MicCard" Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource CardTitle}" Text="Microfoon" />
+                                <DockPanel Margin="0,10,0,0">
+                                    <Button x:Name="MicTestButton" Content="Microfoon testen" />
+                                    <ProgressBar x:Name="MicLevel" Height="8" Maximum="100" Style="{StaticResource LevelBar}" Margin="14,0,0,0" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock x:Name="MicStatus" Style="{StaticResource Hint}" Text="Zo zie je of Vox je hoort. Het geluid blijft op deze pc." />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Text="Antwoorden" />
+                            <ComboBox x:Name="ResponseBox" Margin="0,10,0,0">
+                                <ComboBoxItem Content="Spraak en tekst" Tag="SpeechAndText" />
+                                <ComboBoxItem Content="Alleen tekst (stil)" Tag="TextOnly" />
+                                <ComboBoxItem Content="Alleen spraak" Tag="SpeechOnly" />
+                            </ComboBox>
+                            <StackPanel x:Name="VoicePanel" Visibility="Collapsed">
+                                <TextBlock Style="{StaticResource Hint}" Text="Er is nog geen Nederlandse Windows-stem, dus antwoorden komen voorlopig alleen als tekst. Voeg bij Spraak een Nederlandse stem toe om ze te horen." />
+                                <Button x:Name="VoiceButton" Content="Windows-instellingen voor spraak openen" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ============================================================ 4. Zien en bedienen -->
+            <ScrollViewer x:Name="ControlPage" Style="{StaticResource Page}" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Wat mag Vox op je computer?" />
+                    <TextBlock Style="{StaticResource PageIntro}" Text="De standaardkeuzes zijn veilig en werken voor de meeste mensen." />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Text="Je scherm zien" />
+                            <ComboBox x:Name="ScreenBox" Margin="0,10,0,0">
+                                <ComboBoxItem Content="Bij opdrachten, en na elke actie (aanbevolen)" Tag="OnCommand" />
+                                <ComboBoxItem Content="Doorlopend, ook tussendoor" Tag="Continuous" />
+                                <ComboBoxItem Content="Nooit" Tag="Off" />
+                            </ComboBox>
+                            <TextBlock x:Name="ScreenHint" Style="{StaticResource Hint}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Text="Muis en toetsenbord" />
+                            <CheckBox x:Name="ControlBox" Content="Vox mag programma's openen, klikken en typen" />
+                            <CheckBox x:Name="ConfirmBox" Content="Eerst vragen bij versturen, opslaan, verwijderen, kopen en betalen" />
+                            <TextBlock Style="{StaticResource CheckHint}" Text="Er verschijnt een venster: Enter bevestigt, Esc annuleert." />
+                            <CheckBox x:Name="MouseStopBox" Content="Stoppen zodra ik zelf duidelijk de muis beweeg" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ============================================================ 5. Sneltoetsen -->
+            <ScrollViewer x:Name="KeysPage" Style="{StaticResource Page}" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Sneltoetsen en starten" />
+                    <TextBlock Style="{StaticResource PageIntro}" Text="Sneltoetsen werken overal, ook als een ander programma actief is. Klik in een vak en druk de nieuwe toetsen in om er een te wijzigen." />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Text="Sneltoetsen" />
+                            <TextBlock Style="{StaticResource Label}" Text="Een opdracht typen" />
+                            <TextBox x:Name="InputKeyBox" IsReadOnly="True" />
+                            <StackPanel x:Name="ListenKeyPanel">
+                                <TextBlock Style="{StaticResource Label}" Text="Praten" />
+                                <TextBox x:Name="ListenKeyBox" IsReadOnly="True" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Text="Noodstop: alles direct stoppen" />
+                            <TextBox x:Name="StopKeyBox" IsReadOnly="True" />
+                            <TextBlock Style="{StaticResource Hint}" Text="Let op: deze toetsen werken dan niet meer in andere programma's." />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Text="Starten en weergeven" />
+                            <CheckBox x:Name="AutostartBox" Content="Vox starten als ik me aanmeld bij Windows" />
+                            <TextBlock Style="{StaticResource Label}" Text="Plek van de Vox-balk" />
+                            <ComboBox x:Name="PositionBox">
+                                <ComboBoxItem Content="Boven, midden" Tag="TopCenter" />
+                                <ComboBoxItem Content="Boven, links" Tag="TopLeft" />
+                                <ComboBoxItem Content="Boven, rechts" Tag="TopRight" />
+                            </ComboBox>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- ============================================================ 6. Klaar -->
+            <ScrollViewer x:Name="DonePage" Style="{StaticResource Page}" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock x:Name="DoneTitle" Style="{StaticResource PageTitle}" />
+                    <TextBlock Style="{StaticResource PageIntro}" Text="Controleer je keuzes. Je kunt ze later wijzigen in de instellingen." />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel x:Name="SummaryPanel" />
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Text="Probeer straks eens" />
+                            <TextBlock x:Name="TryText" Style="{StaticResource ChoiceText}" LineHeight="24" Margin="0,6,0,0" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</Window>

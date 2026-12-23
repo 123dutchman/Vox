@@ -18,7 +18,16 @@ Vereist: Windows 10/11 x64 en de .NET 10 SDK.
 dotnet run --project src/Vox.App
 ```
 
-Bij de eerste start vraagt Vox om je Gemini API-key (aanmaken via aistudio.google.com → *Get API key*). De key wordt versleuteld opgeslagen voor jouw Windows-account (DPAPI). Een omgevingsvariabele `GEMINI_API_KEY` heeft voorrang op de opgeslagen key.
+Bij de eerste start opent een setup-wizard. Die loopt in zes korte stappen langs:
+
+1. **AI-service:** Gemini (API-sleutel), Claude (Claude-CLI of API-sleutel) of ChatGPT (Codex-CLI).
+2. **Verbinden:** de sleutel testen of inloggen. Ontbreekt een CLI, dan kan Vox hem installeren met de officiële opdracht van Anthropic of OpenAI. Bij Gemini kies je ook wie de computer bedient.
+3. **Praten en typen:** handsfree, een toets ingedrukt houden of alleen typen, met een microfoontest.
+4. **Zien en bedienen:** wanneer Vox je scherm ziet en wanneer het eerst om bevestiging vraagt.
+5. **Sneltoetsen:** ook starten met Windows en de plek van de balk.
+6. **Klaar:** een overzicht van je keuzes.
+
+Er wordt pas iets opgeslagen bij de laatste knop. De wizard later nog eens doorlopen kan via Instellingen → Algemeen → *Setup opnieuw doorlopen*. Sleutels worden versleuteld opgeslagen voor jouw Windows-account (DPAPI). Een omgevingsvariabele `GEMINI_API_KEY` heeft voorrang op de opgeslagen Gemini-sleutel.
 
 Een losse `.exe` maken:
 

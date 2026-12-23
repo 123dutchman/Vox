@@ -81,28 +81,28 @@ Stand na fase 2: wat de CLI zou vragen, wordt nog geweigerd (`--permission-promp
 - Geen `RenewIfNeeded` in projectmodus. De contextgrootte blijft wel in het log staan.
 - Systeemprompt: de bestaande Vox-instructies plus §6, via `--append-system-prompt-file`.
 
-### Fase 3: toestemming via Vox
+### Fase 3: toestemming via Vox — ✅ gebouwd en met de echte CLI getest (21-12-2026), zie §11
 
 - `control_request` → `ClaudePermissions.Decide` → toestaan, weigeren of `ConfirmGate.Ask` (popup, Enter/Esc, met Gemini ook ja/nee).
 - Geen antwoord binnen de bestaande `AnswerTimeout`: geweigerd, met de reden terug naar Claude.
 - `control_cancel_request` van de CLI (bijv. na een onderbreking): de openstaande popup sluit zonder antwoord.
 - Wordt iets geweigerd, dan meldt Vox dat in de overlay en krijgt Claude te horen dat het niet mocht.
 
-### Fase 4: overlay, spraak en stoppen
+### Fase 4: overlay, spraak en stoppen — ✅ gebouwd en getest, behalve stem (zie §11)
 
 - Ingebouwde tool-aanroepen worden actieregels met ✓/✗, net als de Vox-functies. Bij "debugberichten tonen" komen ze ook in de geschiedenis.
 - **Spraak:** lange taken praten niet door. Tussentekst verschijnt alleen als tekst; alleen het slotantwoord wordt voorgelezen. Duurt een beurt langer dan 30 seconden, dan toont de balk "Claude werkt aan je project (2 min, 14 stappen)".
 - **Stoppen:** de noodstop en "stop" zeggen sturen een `interrupt` naar de CLI. Het gesprek blijft bestaan en je kunt meteen bijsturen. Pas als de CLI niet reageert, wordt het proces gestopt.
 - Typen tijdens een lopende beurt wordt bijsturen: het bericht gaat direct naar de CLI, die het na de huidige stap leest.
 
-### Fase 5: testen met computerbesturing
+### Fase 5: testen met computerbesturing — ✅ gebouwd; bewaker en opruimen getest, volledige klikproef nog niet (zie §11)
 
 - Projectuitleg (§6) over hoe Claude de app test.
 - **Alleen eigen testvensters** (`ProjectTestOwnWindowsOnly`, standaard aan): klikken, typen en `click_element` mogen alleen in vensters van processen die vanuit de projectmap zijn gestart (pad van de exe onder de projectmap, of een kindproces van de CLI). Een ander venster in beeld: Vox weigert en zegt waarom. Dit komt bij `PointerGuard`/`ToolExecutor`, zodat Claude er niet omheen kan praten.
 - Na de test sluit Claude de app die hij zelf startte. Vox ruimt bij het einde van het gesprek ook achtergebleven processen op die de CLI startte, en alleen die.
 - **De Vox-map zelf als project:** Vox herkent dat. Claude mag dan bouwen naar `bin`, maar niet naar `publish` of `release`. De draaiende Vox wordt nooit vervangen of gestopt. Een test-Vox start met een eigen instellingenmap zodat hij jouw instellingen niet raakt.
 
-### Fase 6: testen en proef
+### Fase 6: testen en proef — deels gedaan (zie §11)
 
 - Unit-tests (§3) en de bestaande testset blijven groen.
 - Handmatige proef op een klein voorbeeldproject (bijv. een WPF-app met één knop en een tekstveld): "maak de knop groen en test of hij nog werkt". Met een synthetisch scherm, zonder echte apps van de gebruiker in beeld.
@@ -270,3 +270,146 @@ Verder: na een automatische weigering zegt de CLI tegen Claude dat niemand toest
 ```
 
 Mogelijke waarden van `permission_decision.source` die we zagen: `config` (regels/modus van de CLI), `user_temporary` (Vox stond toe), `user_reject` (Vox weigerde).
+
+---
+
+## 11. Resultaten fase 3 t/m 6 (21-12-2026, Claude-CLI 2.1.352, Haiku, effort low)
+
+### Gebouwd
+
+- **Fase 3:** projectmodus start nu met `--permission-prompt-tool stdio`. `ClaudePermissions.Decide` maakt van elke vraag een popup-tekst. De soorten zijn *Opdracht uitvoeren?*, *Verwijderen?* (rm, git clean/reset/checkout/restore/rebase/stash, branch -D, find -delete), *Versturen?* (git push), *Buiten het project?* en *Opslaan?* (Claude-instellingen). Bestanden in `.git` aanpassen wordt zonder vraag geweigerd. De vraag gaat altijd naar de popup, ook als "belangrijke stappen bevestigen" uit staat. Bij geen antwoord binnen 2 minuten wordt het geweigerd. Een `control_cancel_request` sluit de popup.
+- **Fase 4:** de ingebouwde tools van Claude verschijnen als actieregels (▸/✓/✗) in Nederlands, met paden relatief aan het project. In de projectmodus zijn die regels altijd zichtbaar, niet alleen met debugberichten. Alleen het slotantwoord wordt voorgelezen. Na 30 s en daarna elke 30 s verschijnt "Claude werkt aan … (x min, n stappen). Noodstop onderbreekt." De noodstop stuurt `interrupt`. Typen tijdens een beurt gaat direct naar de CLI.
+- **Fase 5:** instelling *Alleen eigen testvensters bedienen* (`ProjectTestOwnWindowsOnly`, standaard aan) via `ProjectWindowGuard`. Een venster telt alleen als het programma onder de projectmap draait of een (klein)kind van de CLI is; dat laatste wordt gecontroleerd op starttijd, zodat een hergebruikt proces-id niet meetelt. De controle zit in `ComputerTools.PrepareInputAsync` (alle toetsen, klikken op elementen en tekenen) en in `PointerGuard` (elk klik- en sleeppunt, ook met `other_window`). `open_url`, `open_app` en Computer Use worden geweigerd. Bij het afsluiten van de CLI ruimt Vox de programma's op die de CLI startte en die nog draaien.
+- **De Vox-map zelf:** dit is dubbel afgedekt.
+  - De CLI krijgt deny-regels mee: `Edit/Write(./publish/**)`, `dotnet publish`, `* publish *` en `*publish.ps1*`. Vox weigert daarnaast zelf publish-opdrachten en het stoppen van Vox (taskkill/Stop-Process met "vox").
+  - Een test-Vox krijgt via `VOX_DATA_DIR` een eigen map (`%LOCALAPPDATA%\Vox\test-vox`) en een eigen single-instance-mutex, zodat hij naast je eigen Vox kan draaien.
+
+### Getest met de echte CLI (harnas met de echte `ClaudeCliLiveConnection`)
+
+| Proef | Resultaat |
+|---|---|
+| `rm -rf testmap3`, popup "nee" en daarna "ja" | Bij "nee" bleef de map staan en vroeg Claude netjes wat je wilt. Bij "ja" was de map weg. Na een weigering bleef Claude werken (het probleem uit §10 is weg). |
+| `ping -n 90`, toegestaan, noodstop na 40 s | Voortgangsregel op 30 s. Na de noodstop was de ping direct weg, met "Onderbroken." De volgende beurt werkte meteen. |
+| Popup open, noodstop na 20 s | De popup sloot ("vraag vervallen"), de beurt eindigde en de map bleef staan. |
+| Bericht tijdens een lopende `ping -n 25` | Claude antwoordde "BIJGESTUURD" na afloop van de lopende opdracht. **Let op:** de CLI voegt zo'n bericht samen met de lopende beurt en stuurt maar één `result`. Vox telt daarom bij een `result` alle tot dan verstuurde berichten als afgehandeld. Een lopende opdracht wordt door bijsturen niet afgebroken; daarvoor is de noodstop. |
+| Deny-regels voor de Vox-map, direct op de CLI | Write naar `publish/`, `dotnet publish`, `dotnet build -o publish` en `pwsh -File publish.ps1` werden alle vier zonder vraag geweigerd, ook al stond `dotnet build *` toe. In een nagemaakte Vox-map probeerde Claude het door de uitleg niet eens. |
+| Achtergrondprogramma (`ping -n 300`, run_in_background), daarna afsluiten | Voor het afsluiten 1 ping, erna 0. |
+| `ProjectWindowGuard` met een eigen testvenster (WinForms, gestart door cmd als stand-in voor de CLI) | Testvenster toegestaan. Taakbalk geweigerd. Met een andere CLI-id werd het testvenster geweigerd. Met de bewaker uit was alles toegestaan. |
+
+Unit-tests: 371, allemaal groen, meerdere keren achter elkaar gedraaid. Een al bestaande race tussen `VisionTests` en `FreshnessTests` (gedeelde `ScreenFreshness`) is verholpen door beide in dezelfde testcollectie te zetten.
+
+### Nog niet gedaan
+
+- **De volledige proef in de echte Vox-app:** Claude bouwt een kleine WPF-app, start hem en klikt erin via de schermtools. Dat kan alleen in de draaiende Vox, die alleen de gebruiker start. Ook de nieuwe instellingen, de popup-teksten en de actieregels in de overlay zijn nog niet in de echte app bekeken.
+- **Stem:** dat alleen het slotantwoord wordt voorgelezen is gebouwd, maar niet beluisterd (er is geen Nederlandse Windows-stem in de testomgeving).
+- **Een proef op een echt project van de gebruiker:** alleen als de gebruiker die zelf start.
+
+## 12. Chatvenster, eigen model en bereik (22-12-2026)
+
+Gevraagd door de gebruiker na de eerste proef:
+
+- **Chatvenster** (`ProjectChatWindow`). Een apart, verplaatsbaar en vergrootbaar venster met het hele gesprek, zoals Claude Code het toont:
+  - verzoeken, antwoorden en samenvattingen van het denken (inklapbaar);
+  - elke stap met opdracht, uitvoer en ✓/✗;
+  - diffs in rood en groen;
+  - meldingen over toestemming, noodstop en samenvatten.
+  - Bovenaan staan de gewijzigde bestanden met +/−. Klikken springt naar de wijziging, dubbelklikken toont het bestand in Verkenner.
+  - Verder: model, denkniveau, bereik, de gespreksgrootte tegen 400k, noodstop, nieuw gesprek, "altijd bovenop" en een invoerveld (Enter verstuurt; tijdens het werk stuurt het bij).
+  - Positie en zichtbaarheid worden bewaard. Het venster valt buiten schermafbeeldingen en is doorklikbaar terwijl Vox klikt.
+- **Bron:** `ProjectTranscript` (Vox.Core).
+  - Live gevoed met de stream-json-berichten van de CLI.
+  - Na een herstart gevuld uit het eigen gespreksbestand van de CLI (`<config>/projects/<map>/<id>.jsonl`, dezelfde berichtvorm, met `toolUseResult`).
+  - Diffs komen uit `structuredPatch`.
+  - Het denken is zichtbaar dankzij `"showThinkingSummaries": true` in de meegegeven settings (zonder die instelling komen denkblokken leeg binnen).
+- **Samenvatten bij 400k:** `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000` voor de CLI in de projectmodus (het contextvenster is 1M).
+- **Eigen model:** `ProjectModel` (standaard Opus 5.5), los van `ClaudeModel`. Het denkniveau stond al los, standaard medium. Instelbaar op drie plekken: in de instellingen, in het projectmenu van de balk en bovenin het chatvenster. Een wijziging start de CLI opnieuw met `--resume`; het gesprek loopt door.
+- **Bereik:** "Alleen het project" (de vensterbewaker, `open_url`/`open_app` geweigerd) of "De hele computer" (geen bewaker, en een aangepaste uitleg aan Claude). De instelling is `ProjectTestOwnWindowsOnly`.
+- **Gevonden en verholpen:** korte Windows-padnamen (`C:\Users\THOMAS~1`). Een map met een korte naam gaf toestemmingsvragen voor bestanden in het project zelf. `Normalize` en `IsInside` gebruiken nu de lange naam.
+- **Getest:**
+  - Live met Haiku: bewerken, nieuw bestand en lezen. Het transcript en de geschiedenis uit het gespreksbestand kwamen overeen, met diff en bestandenlijst, en er waren 0 vragen.
+  - Het venster is offscreen gerenderd met een nagemaakt gesprek en bekeken.
+  - Unit-tests: 387, allemaal groen.
+
+## 13. Flows en stoppen met de muis (22-12-2026)
+
+- **Flows:** een uitklapbaar paneel links aan het chatvenster (knop "Flows").
+  - Met + maak je een happy of unhappy flow: naam, beschrijving (optioneel), soort, stappen met "wat moet ik doen?" en een optionele controle (stappen kun je verwijderen), en een optioneel einddoel.
+  - De lijst toont per flow een afspeelknop, bewerken en verwijderen, en de laatste uitslag (geslaagd, mislukt, onderbroken).
+  - Opslag: `%APPDATA%\Vox\flows\<map>-<hash>.json`, dus niets in de repository van het project.
+  - Afspelen stuurt Claude een opdracht (`ProjectFlows.Request`): de app starten, de stappen via de schermfuncties van Vox doen, na elke controle naar het scherm kijken, niets aan de code veranderen, en afsluiten met "Uitslag: GESLAAGD/MISLUKT". Een unhappy flow slaagt als de app de fout netjes afhandelt.
+  - In het gesprek staat de opdracht als één regel ("▶ Testflow …"); de hele opdracht staat in de tooltip.
+- **Stoppen met de muis werkte niet door bij Claude.** `StopForMouse` stopte alleen de stap die liep. Kwam de muisbeweging tussen twee stappen, of werkte Claude in de CLI verder, dan ging de beurt gewoon door (log 22-12 07:44: drie keer "Gestopt", en daarna nog klikken en typen). Nu doen muis, gesproken stop en noodstop drie dingen:
+  - de Claude-CLI onderbreken;
+  - alle verdere stappen van die beurt weigeren (`_halted`, tot de beurt eindigt of de gebruiker iets nieuws vraagt);
+  - de "Controle na afloop" overslaan, omdat die het model de taak alsnog liet afmaken.
+- **In de projectmodus** telt "tussen twee stappen" nog maar 30 s na de laatste schermstap. Een lange build zonder schermwerk stop je dus niet per ongeluk door de muis te pakken; daarvoor is de noodstop.
+- **Getest:**
+  - Unit-tests: 401, allemaal groen.
+  - Het paneel (lijst en editor) is offscreen gerenderd en bekeken.
+  - Een flow die echt doorlopen wordt kan alleen in de draaiende Vox (de schermfuncties lopen via Vox), dus die is nog niet gedaan.
+
+## 14. Flowstappen genereren, en de foutmelding per stap (22-12-2026)
+
+- **Stappen genereren** zit in de flow-editor. Je geeft een instructie, bijvoorbeeld "maak een template aan, kijk of hij in het overzicht staat, verwijder hem en kijk of hij weg is".
+  - Claude voert die zelf uit in de draaiende app (`ProjectFlows.GenerateRequest`) en schrijft per klik of invoer één stap, in woorden die naar zichtbare tekst verwijzen, met controles waar nodig.
+  - De stappen komen terug in een ```` ```vox-flow ```` JSON-blok (`ParseGenerated`, dat ook een json-blok of een los object accepteert). Ze komen in de editor terecht en zijn daarna gewoon te bewerken.
+  - De instructie blijft bij de flow bewaard, voor "Opnieuw genereren".
+- **Fout "Specified index is already in use"** kwam als pop-up bij elke afgeronde stap. De oorzaak was `EntriesPanel.Children[i] = view` in `ProjectChatWindow.Replace`; WPF staat dat niet toe. Nu gebeurt het met `RemoveAt` en daarna `Insert`. Updates van het chatvenster en het flowpaneel worden voortaan gelogd en nooit meer als pop-up getoond. De render-proef bevat nu ook live bijwerken.
+
+## 15. Flow opslaan bij genereren, en bewaarde gesprekken per project (22-12-2026)
+
+- **Genereren slaat de flow meteen op.** Zonder naam krijgt de flow een naam uit de instructie (`ProjectFlows.NameFrom`). Het paneel gaat terug naar de lijst, waar de flow "genereren…" toont. De stappen en het einddoel komen in de opgeslagen flow zodra Claude klaar is.
+  - De oorzaak van "niet opgeslagen": een nieuw gesprek begon bij het verbinden opnieuw (`Begin` met id null), wat de transcript-Reset gaf. Die Reset wiste `_generating`, zodat het antwoord nergens heen ging.
+  - Nu laat `Begin` hetzelfde (ook lege) gesprek staan. Reset breekt een lopende flow of generatie niet meer af. Het paneel zoekt het antwoord op tijd in plaats van op positie.
+- **Gesprekken per project.** `projects.json` houdt per map en account een lijst `conversations` bij (id, aangemaakt, titel = eerste vraag).
+  - "Nieuw gesprek" bewaart het huidige gesprek in die lijst.
+  - De klok in het chatvenster en Project → Gesprekken tonen de lijst, met het nieuwste bovenaan (wijzigingsdatum van Claude's jsonl).
+  - Klikken opent het gekozen gesprek (`SwitchProjectConversationAsync`: `--resume` bij de volgende vraag, de geschiedenis meteen in beeld).
+  - "Uit de lijst halen" haalt alleen de verwijzing weg; Claude's eigen bestand blijft staan.
+  - Krijgt een hervat gesprek van de CLI een nieuw id, dan vervangt dat de oude regel (`replaces`).
+
+## 16. Klaar-signaal: neonblauwe rand (22-12-2026)
+
+- Rond elk scherm flikkert kort (1,5 s) een neonblauwe lijn met gloed als Vox een opdracht af heeft (`EdgeFlash`).
+  - Er is één doorklikbaar venster per scherm. Het pakt geen focus en blijft buiten Vox' eigen schermafbeeldingen.
+  - Het flikkeren gaat zo: twee keer kort, even helder, dan uitfaden.
+- Wanneer: `VoxSession.TaskFinished` vuurt als de opdracht iets deed (Vox-tools, of stappen van Claude Code) en echt klaar is.
+  - Volgt er een "controle na afloop", dan wacht het signaal op het einde daarvan.
+  - Het signaal komt niet bij een gewoon antwoord, niet als je stopte, en niet terwijl een achtergrondtaak nog loopt.
+- Instelling: Bediening → "Blauwe rand rond het scherm laten oplichten als Vox klaar is" (standaard aan). Met "Laten zien" zie je hoe het eruitziet.
+
+## 17. Gesprekken uit de normale Claude Code (22-12-2026)
+
+- De klok in het chatvenster opent een lijst over het gesprek (`ProjectConversationsPanel`) met twee kopjes, "In Vox" en "Uit Claude Code", en een zoekveld op titel. Ook via Project → Gesprekken → "Uit Claude Code…".
+- `AppConversations` leest `~/.claude/projects/<map>/*.jsonl`: ook submappen en worktrees van het project, met de titel uit de app. Gesprekken die door programma's zijn gestart (`entrypoint` sdk*) en gesprekken die al in Vox staan, vallen weg. Vox wijzigt deze bestanden nooit.
+- **Lezen** gaat in een eigen `ProjectTranscript`; Vox' eigen gesprek loopt gewoon door. Een nieuwe vraag (spraak, flow) brengt het venster terug naar Vox. Lange gesprekken openen met de laatste 300 regels.
+- **Verdergaan** gebeurt in een kopie: het bestand gaat onder een nieuw id naar de map van het Vox-account, de eerste vraag start met `--resume <kopie> --fork-session`, en daarna wordt de kopie verwijderd.
+  - Zonder die optie weigert de CLI een gesprek van een andere organisatie, omdat de geschiedenis dan naar die organisatie gaat en beheerders die mogelijk kunnen lezen. Daarom vraagt Vox het **elke keer** en noemt het account; "Nee" is de standaard. Die vraag niet weghalen.
+  - Getest met een nepgesprek van de standaardlogin naar `account-1`: geschiedenis aanwezig, tweede vraag gaat verder in hetzelfde gesprek, origineel ongewijzigd.
+
+## 18. Rijkere antwoorden: opmaak, bestandenkaart en keuzeknoppen (22-12-2026)
+
+- **Opmaak:** antwoorden van Claude staan met koppen, lijsten, vet, code, tabellen en links in het chatvenster (`Markdown` in Core, `MarkdownView` in de app). De tekst blijft over alinea's heen te selecteren. Een link naar een bestand toont het in Verkenner en opent het nooit zelf; netwerkpaden worden geen link. De balk van Vox en de stem krijgen de tekst zonder opmaak, en de stem leest van een lang antwoord alleen het begin en de vraag.
+- **Bestandenkaart per beurt** (`ProjectEntryKind.Files`): aantal bestanden, + en −, "A" voor nieuw, een balkje, "Toon N meer" en "Bekijk wijzigingen" (de diffs klappen in de kaart open). Alleen Claude's eigen bewerkingen (Edit/Write) tellen mee, niet wat een opdracht als `sed` of git verandert.
+- **Ongedaan maken** (`FileUndo`) past Claude's eigen patches omgekeerd toe, na een bevestiging. Elke regel wordt eerst vergeleken: zijn die regels daarna gewijzigd, dan blijft het bestand zoals het is en zegt Vox dat. Regeleinden en BOM blijven gelijk; een nieuw bestand gaat naar de prullenbak. Claude hoort het bij de volgende vraag.
+  - De CLI toont tabs in een patch als twee spaties. Daarom gaat het terugzetten daar via de vervangen tekst zelf, met de patch alleen als controle op de plek.
+- **Keuzeknoppen** (`NextStep`): Claude sluit een antwoord met een vraag af met een ```` ```vox-next ```` JSON-blok (samenvatting, vraag, antwoorden). Vox haalt dat uit de tekst en toont het boven het invoerveld; Ctrl+Enter geeft het eerste antwoord. Een klik gaat als gewone vraag naar Claude. In gesprekken uit de Claude Code-app wordt `wrap_up` hetzelfde getoond.
+- **Modellen:** Opus 5.6 en Sonnet 5.6 staan in de lijst; Opus 5.6 is de standaard voor nieuwe instellingen. Een al gekozen model verandert niet.
+- **Getest:** 448 unit-tests groen; live met Haiku 5.5 (3x) en Opus 5.6 (1x): vraag met knoppen, kaart, en alle bestanden tot op de byte terug (tabs, CRLF, geen regeleinde aan het eind). Het venster is offscreen gerenderd en bekeken.
+
+## 19. Auto-modus (22-12-2026)
+
+- Instelling `ProjectAutoMode` (standaard uit): onder in het chatvenster, in het projectmenu van de balk, en in de instellingen. Wisselen start de CLI bij de volgende vraag opnieuw in hetzelfde gesprek.
+- Aan: de CLI draait met `--permission-mode auto`. Een automatische controle van Claude Code beoordeelt opdrachten in plaats van de gebruiker. Dat is geen garantie.
+- **Vraagt altijd nog** (`ClaudeProject.AutoAskRules`, gaan vóór die controle): git push, gh pr/issue/release/repo, pakketten publiceren, docker push, scp/sftp; `rm -r`, `git reset --hard`, `git clean`, `git restore` en dergelijke; en Claude's eigen instellingenbestanden. Eén los bestand verwijderen (`rm a.txt`) en een gewone branchwissel beoordeelt de controle.
+- **Blijft geweigerd:** schrijven in `.git`, en voor Vox zelf publiceren of de draaiende Vox stoppen.
+- **Schermbediening is niet veranderd:** de popup voor versturen, opslaan, verwijderen en kopen (`ConfirmGate`) staat hier los van, net als de vraag bij het verdergaan met een Claude Code-gesprek. Een `hard_deny`-regel verbiedt Claude om via een eigen script andere apps te bedienen en zo die popup te omzeilen.
+- **Niet beschikbaar** (door een beheerder uitgezet, of het model kan het niet): de CLI meldt bij de start dan toch "auto". Vox vraagt het daarom met `set_permission_mode` en start zo nodig opnieuw met de gewone regels, met een melding in het gesprek.
+- **Getest:** 456 unit-tests groen. Live met Haiku 5.5 en Opus 5.6 in wegwerpmappen: gewone opdrachten zonder popup, rm -rf, git push en `.claude/settings.json` met popup, en de terugval bij een uitgezette auto-modus. De `hard_deny`-regel zelf is niet geraakt: Opus voerde het script uit zichzelf niet uit.
+
+## 20. Leesbaarheid en transparantie van het chatvenster (22-12-2026)
+
+- **Tekst groter en ruimer:** gesprek 14,5 (was 13) met meer regelafstand; stappen 13,5; code in Consolas. De maten staan bovenin `ProjectChatWindow` (`TextSize`, `StepSize`, `SmallSize`, `CodeSize`). Flows en gesprekkenlijst groeien één punt mee.
+- **Rustiger:** stappen en denkstappen zijn regels in plaats van blokken (`QuietExpander` in `App.xaml`). De gesprekstitel loopt niet meer onder de knoppen door.
+- **Transparantie** (`ProjectChatTransparency`, 0 tot 80%, standaard 5%): knop onder in het chatvenster, met direct resultaat, en in de instellingen bij AI-modellen. Alleen de achtergrond wordt doorzichtig. Kaarten zijn lichte of donkere sluiers en gaan dus mee; een nieuwe kaart geen dichte kleur geven. Nooit 100%: dan vallen klikken door het venster heen.
+- **Getest:** 461 unit-tests groen; vensters offscreen gerenderd en bekeken, ook bij 60%.

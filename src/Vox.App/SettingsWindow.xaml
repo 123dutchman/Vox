@@ -7,132 +7,45 @@
         Background="{DynamicResource PageBackground}" Foreground="{DynamicResource Text}"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13.5">
     <Window.Resources>
-        <SolidColorBrush x:Key="PageBackground" Color="#202227" />
-        <SolidColorBrush x:Key="SidebarBackground" Color="#191A1F" />
-        <!-- Dark, like the rest of Vox (the app runs in the dark Fluent theme) -->
-        <SolidColorBrush x:Key="Accent" Color="#5B7CFA" />
-        <SolidColorBrush x:Key="AccentSoft" Color="#2C3558" />
-        <SolidColorBrush x:Key="CardBackground" Color="#2A2C33" />
-        <SolidColorBrush x:Key="CardBorder" Color="#3A3D47" />
-        <SolidColorBrush x:Key="Muted" Color="#A3A7B3" />
-        <SolidColorBrush x:Key="Text" Color="#F1F2F5" />
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="PageStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
 
-        <!-- Labels, hints and headings inside the pages -->
-        <Style x:Key="Label" TargetType="TextBlock">
-            <Setter Property="Margin" Value="0,14,0,5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-        </Style>
-        <Style x:Key="Hint" TargetType="TextBlock">
-            <Setter Property="Margin" Value="0,5,0,0" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="{StaticResource Muted}" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
-        <!-- A hint that belongs to the checkbox above it -->
-        <Style x:Key="CheckHint" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
-            <Setter Property="Margin" Value="24,3,0,0" />
-        </Style>
-        <Style x:Key="PageTitle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="22" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,4" />
-        </Style>
-        <Style x:Key="PageIntro" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource Muted}" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="Margin" Value="0,0,0,14" />
-        </Style>
-        <Style x:Key="CardTitle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="15" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,2" />
-        </Style>
-        <Style x:Key="Card" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource CardBackground}" />
-            <Setter Property="BorderBrush" Value="{StaticResource CardBorder}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="Padding" Value="18,14,18,16" />
-            <Setter Property="Margin" Value="0,0,0,12" />
-        </Style>
-        <!-- Built on the theme's own control styles, so lists, popups and text keep the right colours -->
-        <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
-            <Setter Property="Margin" Value="0,10,0,0" />
-        </Style>
-        <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-        </Style>
-        <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}" />
-        <Style TargetType="PasswordBox" BasedOn="{StaticResource {x:Type PasswordBox}}" />
-
-        <Style x:Key="AccentButton" TargetType="Button">
-            <Setter Property="Foreground" Value="White" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="B" Background="{StaticResource Accent}" CornerRadius="4" Padding="20,6">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="B" Property="Background" Value="#2F4BC0" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="B" Property="Background" Value="#26409F" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="B" Property="Opacity" Value="0.5" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Page: a scrolling column of cards -->
-        <Style x:Key="Page" TargetType="ScrollViewer">
-            <Setter Property="TextElement.FontWeight" Value="Normal" />
-            <Setter Property="TextElement.Foreground" Value="{StaticResource Text}" />
-            <Setter Property="Background" Value="{StaticResource PageBackground}" />
-            <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
-            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
-            <Setter Property="Padding" Value="28,22,28,16" />
-        </Style>
-
-        <!-- Navigation on the left -->
-        <Style TargetType="TabItem">
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="Item" Margin="10,1,10,1" CornerRadius="6" Background="Transparent" Cursor="Hand">
-                            <Grid>
-                                <Border x:Name="Bar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left"
-                                        Background="{StaticResource Accent}" Visibility="Collapsed" />
-                                <StackPanel Orientation="Horizontal" Margin="12,8,12,8">
-                                    <TextBlock x:Name="Icon" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
-                                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15"
-                                               Width="22" VerticalAlignment="Center" Foreground="{StaticResource Muted}" />
-                                    <ContentPresenter ContentSource="Header" VerticalAlignment="Center" Margin="8,0,0,0"
-                                                      TextElement.Foreground="{StaticResource Text}" />
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Item" Property="Background" Value="#2F3139" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Item" Property="Background" Value="{StaticResource AccentSoft}" />
-                                <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
-                                <Setter TargetName="Icon" Property="Foreground" Value="{StaticResource Accent}" />
-                                <Setter Property="FontWeight" Value="SemiBold" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+            <!-- Navigation on the left -->
+            <Style TargetType="TabItem">
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="TabItem">
+                            <Border x:Name="Item" Margin="10,1,10,1" CornerRadius="6" Background="Transparent" Cursor="Hand">
+                                <Grid>
+                                    <Border x:Name="Bar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left"
+                                            Background="{StaticResource Accent}" Visibility="Collapsed" />
+                                    <StackPanel Orientation="Horizontal" Margin="12,8,12,8">
+                                        <TextBlock x:Name="Icon" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15"
+                                                   Width="22" VerticalAlignment="Center" Foreground="{StaticResource Muted}" />
+                                        <ContentPresenter ContentSource="Header" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                          TextElement.Foreground="{StaticResource Text}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Item" Property="Background" Value="#2F3139" />
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Item" Property="Background" Value="{StaticResource AccentSoft}" />
+                                    <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="Icon" Property="Foreground" Value="{StaticResource Accent}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
     </Window.Resources>
 
     <DockPanel>
@@ -146,13 +59,6 @@
                         Style="{StaticResource AccentButton}" />
                 <Button x:Name="CancelButton" Content="Annuleren" DockPanel.Dock="Right" IsCancel="True" />
             </DockPanel>
-        </Border>
-
-        <!-- Welcome (first start only) -->
-        <Border x:Name="IntroBar" DockPanel.Dock="Top" Background="{StaticResource AccentSoft}" Padding="20,10"
-                Visibility="{Binding Visibility, ElementName=Intro}">
-            <TextBlock x:Name="Intro" TextWrapping="Wrap" Visibility="Collapsed"
-                       Text="Welkom bij Vox! Vul bij AI-modellen je Gemini API-key in om te beginnen. Je maakt er gratis een aan op aistudio.google.com (Get API key)." />
         </Border>
 
         <TabControl x:Name="Tabs" TabStripPlacement="Left" BorderThickness="0" Padding="0" Background="{StaticResource PageBackground}">
@@ -193,6 +99,15 @@
                                     <ComboBoxItem Content="Alleen spraak" Tag="SpeechOnly" />
                                 </ComboBox>
                                 <CheckBox x:Name="OnlyRequestsBox" Margin="0,14,0,0" Content="Alleen reageren op opdrachten voor Vox (niet op gesprekken met anderen)" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource CardTitle}" Text="Starten en instellen" />
+                                <CheckBox x:Name="AutostartBox" Content="Vox starten als ik me aanmeld bij Windows" />
+                                <Button x:Name="SetupButton" Content="Setup opnieuw doorlopen…" HorizontalAlignment="Left" Margin="0,14,0,0" />
+                                <TextBlock Style="{StaticResource Hint}" Text="Loopt stap voor stap langs de belangrijkste keuzes. Wijzigingen die je hier nog niet hebt opgeslagen, vervallen." />
                             </StackPanel>
                         </Border>
 
@@ -345,6 +260,9 @@
                                     <Button x:Name="ProjectClearButton" Grid.Column="2" Content="Uit" Margin="8,0,0,0" />
                                 </Grid>
                                 <TextBlock x:Name="ProjectHint" Style="{StaticResource Hint}" />
+                                <TextBlock Style="{StaticResource Label}" Text="Model bij projectwerk" />
+                                <ComboBox x:Name="ProjectModelBox" />
+                                <TextBlock Style="{StaticResource Hint}" Text="Los van het Claude-model hierboven, dat Claude buiten een project gebruikt. Valt onder je abonnement." />
                                 <TextBlock Style="{StaticResource Label}" Text="Denkniveau bij projectwerk" />
                                 <ComboBox x:Name="ProjectEffortBox">
                                     <ComboBoxItem Content="Laag — snelst, voor kleine klussen" Tag="low" />
@@ -353,7 +271,23 @@
                                     <ComboBoxItem Content="Zeer hoog — voor lastige problemen" Tag="xhigh" />
                                 </ComboBox>
                                 <CheckBox x:Name="ProjectSafeCommandsBox" Margin="0,14,0,0" Content="Bouwen, testen en starten zonder te vragen" />
-                                <TextBlock Style="{StaticResource CheckHint}" Text="dotnet build, test, run en restore, npm test en npm run. Bestanden in de projectmap aanpassen mag altijd; andere opdrachten en alles buiten de map voert Claude niet uit." />
+                                <TextBlock Style="{StaticResource CheckHint}" Text="dotnet build, test, run en restore, npm test en npm run. Bestanden in de projectmap aanpassen mag altijd; voor andere opdrachten (zoals verwijderen of git push) en alles buiten de map vraagt Vox eerst jouw toestemming." />
+                                <CheckBox x:Name="ProjectAutoBox" Margin="0,14,0,0" Content="Auto-modus: gewone opdrachten niet meer bevestigen" />
+                                <TextBlock Style="{StaticResource CheckHint}" Text="Een automatische controle van Claude Code beoordeelt elke opdracht en houdt riskante tegen; die controle kan zich vergissen. Versturen (zoals git push), onherstelbaar weggooien en belangrijke stappen bij het bedienen van je computer, zoals een mail versturen, bevestig je altijd zelf. Ook te kiezen onder in het chatvenster." />
+                                <TextBlock Style="{StaticResource Label}" Text="Wat Claude in een project mag bedienen" />
+                                <ComboBox x:Name="ProjectScopeBox">
+                                    <ComboBoxItem Content="Alleen het project (aanbevolen)" Tag="project" />
+                                    <ComboBoxItem Content="De hele computer" Tag="all" />
+                                </ComboBox>
+                                <TextBlock Style="{StaticResource Hint}" Text="Alleen het project: Vox klikt en typt alleen in programma's uit de projectmap of die Claude zelf startte, nooit in je browser, mail of andere apps. Hele computer: Claude mag tijdens projectwerk ook je andere programma's bedienen, zoals buiten een project." />
+                                <CheckBox x:Name="ProjectChatBox" Margin="0,14,0,0" Content="Chatvenster tonen bij projectwerk" />
+                                <TextBlock Style="{StaticResource CheckHint}" Text="Een apart, verplaatsbaar venster met het hele gesprek: wat Claude denkt, elke stap, en de gewijzigde bestanden met wat er veranderde." />
+                                <TextBlock Style="{StaticResource Label}" Text="Transparantie van het chatvenster" />
+                                <DockPanel>
+                                    <TextBlock x:Name="ChatTransparencyValue" DockPanel.Dock="Right" Width="56" TextAlignment="Right" VerticalAlignment="Center" />
+                                    <Slider x:Name="ChatTransparencySlider" Minimum="0" TickFrequency="5" SmallChange="5" LargeChange="10" IsSnapToTickEnabled="True" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource Hint}" Text="Alleen de achtergrond wordt doorzichtig, de tekst niet. Onder in het chatvenster kun je dit ook aanpassen; daar zie je het meteen." />
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -376,10 +310,12 @@
                                 <TextBlock Style="{StaticResource CheckHint}" Text="Uit: Vox werkt alleen met de muis en het toetsenbord, zoals jij (bijv. via Start of de adresbalk). Dat is iets trager." />
                                 <TextBlock Style="{StaticResource Label}" Text="Model voor lastige taken op de achtergrond (Computer Use)" />
                                 <ComboBox x:Name="ComputerUseModelBox">
-                                    <ComboBoxItem Content="Gemini 3.8 Flash — goede balans (aanbevolen)" Tag="gemini-3.8-flash" />
+                                    <ComboBoxItem Content="Claude — via je abonnement of API-sleutel (aanbevolen)" Tag="claude" />
+                                    <ComboBoxItem Content="Gemini 3.8 Flash — goede balans" Tag="gemini-3.8-flash" />
                                     <ComboBoxItem Content="Gemini 3.5 Flash-Lite — snelst (~2 s per stap)" Tag="gemini-3.5-flash-lite" />
                                     <ComboBoxItem Content="Gemini 4 Hydrogen — krachtiger, trager" Tag="gemini-4-hydrogen" />
                                 </ComboBox>
+                                <TextBlock x:Name="ComputerUseHint" Style="{StaticResource Hint}" />
                             </StackPanel>
                         </Border>
 
@@ -390,6 +326,13 @@
                                 <TextBlock Style="{StaticResource CheckHint}" Text="Er verschijnt een popup: Enter bevestigt, Esc annuleert. Met Gemini kun je ook &quot;ja&quot; of &quot;nee&quot; zeggen. Geldt voor alle modellen, ook voor taken op de achtergrond." />
                                 <CheckBox x:Name="StopOnMouseBox" Content="Stoppen als ik de muis duidelijk beweeg terwijl Vox bezig is" />
                                 <TextBlock Style="{StaticResource CheckHint}" Text="Een klein tikje tegen de muis telt niet; een duidelijke beweging (een flink stuk in een halve seconde) stopt de taak. Luisteren blijft aan. De noodstop (sneltoets of de rode knop) werkt altijd." />
+                                <CheckBox x:Name="ShowMouseMovementBox" Margin="0,14,0,0" Content="Muiswijzer zichtbaar naar de klikplek laten bewegen" />
+                                <TextBlock Style="{StaticResource CheckHint}" Text="Zo zie je waar Vox klikt. Kost een fractie van een seconde per klik. Uit: de wijzer springt direct (iets sneller)." />
+                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                    <CheckBox x:Name="FlashWhenDoneBox" Content="Blauwe rand rond het scherm laten oplichten als Vox klaar is" VerticalAlignment="Center" />
+                                    <Button x:Name="FlashTestButton" Style="{StaticResource TextButton}" Content="Laten zien" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource CheckHint}" Text="Een korte neonblauwe flikkering langs de randen van elk scherm zodra een opdracht waarin Vox iets deed klaar is. Niet bij een gewoon antwoord of als je stopte." />
                             </StackPanel>
                         </Border>
                     </StackPanel>

@@ -73,6 +73,11 @@ public sealed class VoxSession : IAsyncDisposable
     private readonly SpokenStop _spokenStop = new();
     private volatile bool _acted; // a step that changes something finished since the model last saw the screen
     private volatile bool _toolTurn; // the model is in a turn in which it uses tools (also between two steps)
+    /// <summary>The user stopped this turn (mouse, voice, noodstop): its further steps are refused until the turn ends or the user asks something new.</summary>
+    private volatile bool _halted;
+    private volatile bool _taskWorked; // the current task did something (tools, or Claude Code steps): "klaar" is worth a signal
+    private string _haltReason = "";
+    private long _lastScreenStepTicks; // last Vox tool of the model (start or result), for "between two steps"
     private volatile bool _confirmPending; // Vox asks "Mag Vox deze stap doen?": the user may move the mouse to answer
     private int _checks;       // result checks sent for the current request (at most MaxChecks)
     private const int MaxChecks = 2;
@@ -98,23 +103,44 @@ public sealed class VoxSession : IAsyncDisposable
     /// The model finished its turn after acting. Dialogs and results often appear a moment after the last screenshot
     /// (an "Are you sure?" box after "Empty Recycle Bin"): look again, and if the screen changed, let the model verify.
     /// </summary>
-    private async Task CheckResultAsync(int request)
+    /// <summary>
+    /// The check after a task; when it starts no new turn (the screen did not change, or nothing to check) and the
+    /// user did not ask something new meanwhile, the task is finished. A started check turn finishes it itself.
+    /// </summary>
+    private async Task CheckThenFinishAsync(int request, bool worked)
+    {
+        bool checking = await CheckResultAsync(request).ConfigureAwait(false);
+        if (!checking && worked && request == Volatile.Read(ref _request) && !_executor.IsBusy && !_awaitingResponse) FinishTask();
+    }
+
+    /// <summary>Vox finished a task in which it did something (not a plain answer, not a stopped one).</summary>
+    public event Action? TaskFinished;
+
+    private void FinishTask()
+    {
+        _taskWorked = false;
+        VoxLog.Write("Opdracht klaar");
+        try { TaskFinished?.Invoke(); } catch (Exception ex) { VoxLog.Write("Klaar-melding mislukt: " + ex.Message); }
+    }
+
+    /// <summary>True when it started a check turn.</summary>
+    private async Task<bool> CheckResultAsync(int request)
     {
         try
         {
-            if (_settings.ScreenSharing == ScreenSharing.Off || !_settings.EnableComputerControl) return;
+            if (_settings.ScreenSharing == ScreenSharing.Off || !_settings.EnableComputerControl) return false;
             ScreenFrame? frame = null;
             foreach (var wait in new[] { 700, 800 })
             {
                 await Task.Delay(wait).ConfigureAwait(false);
-                if (request != Volatile.Read(ref _request) || _executor.IsBusy || _awaitingResponse) return;
+                if (request != Volatile.Read(ref _request) || _executor.IsBusy || _awaitingResponse) return false;
                 frame = await _screen.CaptureAsync(onlyIfChanged: true).ConfigureAwait(false);
                 if (frame is not null) break;
             }
             _acted = false;
-            if (frame is null) { VoxLog.Write("Controle na afloop: scherm onveranderd"); return; }
-            if (_readyClient is not { IsOpen: true } client || client != _client) return;
-            if (request != Volatile.Read(ref _request) || _executor.IsBusy || _awaitingResponse) return;
+            if (frame is null) { VoxLog.Write("Controle na afloop: scherm onveranderd"); return false; }
+            if (_readyClient is not { IsOpen: true } client || client != _client) return false;
+            if (request != Volatile.Read(ref _request) || _executor.IsBusy || _awaitingResponse) return false;
             _checks++;
             VoxLog.Write($"Controle na afloop ({_checks}/{MaxChecks}): scherm veranderd, model controleert");
             client.SendImage(frame.Jpeg);
@@ -122,8 +148,9 @@ public sealed class VoxSession : IAsyncDisposable
             await Task.Delay(FrameSettleTime).ConfigureAwait(false);
             client.SendText(CheckPrompt, _settings.TextInputMethod == "clientContent");
             BeginTurn(TurnSource.Check);
+            return true;
         }
-        catch (Exception ex) { VoxLog.Write("Controle na afloop mislukt: " + ex.Message); }
+        catch (Exception ex) { VoxLog.Write("Controle na afloop mislukt: " + ex.Message); return false; }
     }
 
     public event Action<VoxStatus>? StatusChanged;
@@ -172,6 +199,7 @@ public sealed class VoxSession : IAsyncDisposable
     {
         _settings = settings.Clone();
         _apiKey = apiKey;
+        ProjectTranscript = new Claude.ProjectTranscript((name, args) => _tools.TryGet(name, out var t) ? t.Display?.Invoke(args) : null);
         ComputerTools.Register(_tools, _launcher, () => RestoreUserFocus?.Invoke() ?? Task.CompletedTask);
         UiTools.Register(_tools, _uia, () => RestoreUserFocus?.Invoke() ?? Task.CompletedTask,
             () => _settings.ScreenSharing != ScreenSharing.Off,
@@ -225,6 +253,7 @@ public sealed class VoxSession : IAsyncDisposable
         _statusTimer = new Timer(_ => { TrackUserWindow(); UpdateStatus(); }, null, 100, 100);
         _computerUse.CreateChatGptAgent = CreateChatGptAgent;
         _computerUse.CreateClaudeAgent = CreateClaudeAgent;
+        LoadProjectTranscript();
     }
 
     // ================================================================== confirmation popup
@@ -246,10 +275,25 @@ public sealed class VoxSession : IAsyncDisposable
 
     private void ApplyConfirmGate()
     {
+        Vox.Automation.MouseInput.ShowMovement = _settings.ShowMouseMovement;
         ConfirmGate.Uia = _uia;
         ConfirmGate.Ask = _settings.ConfirmImportantActions && _settings.EnableComputerControl ? _ask : null;
         ConfirmGate.ResetGrants();
+        ApplyProjectGuard();
     }
+
+    /// <summary>
+    /// Projectmodus: Vox's keys and clicks only reach the program Claude is testing (unless the user turned that off).
+    /// Called on every change of the folder or the settings, also from the overlay's project menu.
+    /// </summary>
+    private void ApplyProjectGuard()
+    {
+        if (GuardsWindows(_settings))
+            ProjectWindowGuard.Enable(_settings.ProjectFolder, () => (_client as Claude.ClaudeCliLiveConnection)?.CliProcessId ?? 0);
+        else ProjectWindowGuard.Disable();
+    }
+
+    internal static bool GuardsWindows(VoxSettings s) => s.ProjectModeActive && s.ProjectTestOwnWindowsOnly;
 
     /// <summary>
     /// The model stopped waiting for a call while the user answered the popup (Gemini cancels pending calls when the
@@ -407,6 +451,9 @@ public sealed class VoxSession : IAsyncDisposable
                               || settings.ProjectFolder != _settings.ProjectFolder
                               || settings.ProjectEffort != _settings.ProjectEffort
                               || settings.ProjectAllowSafeCommands != _settings.ProjectAllowSafeCommands
+                              || settings.ProjectAutoMode != _settings.ProjectAutoMode
+                              || settings.ProjectModel != _settings.ProjectModel
+                              || settings.ProjectTestOwnWindowsOnly != _settings.ProjectTestOwnWindowsOnly
                               || settings.EnableMemory != _settings.EnableMemory
                               || settings.ConfirmImportantActions != _settings.ConfirmImportantActions
                               || settings.ActWhileTalking != _settings.ActWhileTalking
@@ -426,6 +473,7 @@ public sealed class VoxSession : IAsyncDisposable
         ApplyVisionSettings();
         if (sessionChanged) _resumptionHandle = null;
         if (connectionChanged) await DisconnectAsync().ConfigureAwait(false);
+        LoadProjectTranscript();
         if (micChanged) StopMic();
         await ApplyListeningModeAsync().ConfigureAwait(false);
         UpdateStatus();
@@ -436,6 +484,7 @@ public sealed class VoxSession : IAsyncDisposable
         if (_disposed) return;
         _disposed = true;
         if (ConfirmGate.Ask == _ask) ConfirmGate.Ask = null;
+        ProjectWindowGuard.Disable();
         _confirm.Answer(false);
         await _statusTimer.DisposeAsync().ConfigureAwait(false);
         _computerUse.Dispose();
@@ -896,13 +945,39 @@ public sealed class VoxSession : IAsyncDisposable
     /// Vox is working on the screen: a tool runs, the model is between two steps of a task, or a background task runs.
     /// Then a clear mouse movement of the user means "stop, I take over". Cheap: called for every mouse event.
     /// </summary>
-    public bool IsWorkingOnScreen => _settings.StopOnMouseMove && !_confirmPending && !_confirm.IsPending && (_executor.IsBusy || _toolTurn || _computerUse.IsWorking);
+    public bool IsWorkingOnScreen => _settings.StopOnMouseMove && !_confirmPending && !_confirm.IsPending && !_halted
+        && (_executor.IsBusy || _computerUse.IsWorking || (_toolTurn && BetweenScreenSteps));
+
+    /// <summary>
+    /// The model is between two of its own steps on the screen. In the projectmodus a turn can run long without the
+    /// screen (a build, reading code): then the mouse is the user's again after a while, and moving it stops nothing.
+    /// </summary>
+    private bool BetweenScreenSteps =>
+        ProjectFolder is null || DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastScreenStepTicks) < ProjectScreenPause.Ticks;
+
+    internal static readonly TimeSpan ProjectScreenPause = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Stops the model's current turn for good: the CLI is interrupted, and steps it still sends in this turn are
+    /// refused, so a stop always holds (before, only the running step stopped and the next one ran). No check afterwards.
+    /// </summary>
+    private void HaltTurn(string reason)
+    {
+        bool inTurn;
+        lock (_sync) inTurn = _toolTurn || _modelGenerating || _awaitingResponse || _executor.IsBusy;
+        _acted = false; // no "Controle na afloop": that would let the model finish the task after all
+        (_client as Claude.ClaudeCliLiveConnection)?.Interrupt(reason);
+        if (!inTurn) return;
+        _haltReason = reason;
+        _halted = true;
+    }
 
     /// <summary>The user clearly moved the mouse while Vox worked: stop the task, but keep listening as it was.</summary>
     public void StopForMouse()
     {
         if (!IsWorkingOnScreen) return;
         VoxLog.Write("Gestopt: de gebruiker bewoog de muis tijdens het werk");
+        HaltTurn("De gebruiker pakte de muis en stopte Vox daarmee. Stop met de huidige taak, doe niets meer en wacht op een nieuwe opdracht.");
         _toolTurn = false;
         _player?.Clear();
         ConfirmGate.ResetGrants(); // (never while the popup is open: then the mouse is the user's)
@@ -922,6 +997,7 @@ public sealed class VoxSession : IAsyncDisposable
     {
         bool busy = _executor.IsBusy || _computerUse.IsWorking || _computerUse.IsPaused || _player?.IsPlaying == true;
         VoxLog.Write($"Gesproken stop (\"{heard.Trim()}\"){(busy ? "" : ": er liep niets")}");
+        if (busy || _toolTurn) HaltTurn("De gebruiker zei stop. Stop met de huidige taak, doe niets meer en wacht op een nieuwe opdracht.");
         if (!busy) return;
         _toolTurn = false;
         _player?.Clear();
@@ -939,7 +1015,6 @@ public sealed class VoxSession : IAsyncDisposable
     /// <summary>Stops everything at once: listening, playback and the current answer.</summary>
     public void EmergencyStop()
     {
-        _toolTurn = false;
         _listeningOn = false;
         _pttHeld = false;
         SetForwarding(false, sendStreamEnd: false);
@@ -948,6 +1023,9 @@ public sealed class VoxSession : IAsyncDisposable
         ConfirmGate.ResetGrants();
         _computerUse.Stop();
         _executor.CancelAll("De gebruiker heeft op de noodstop gedrukt. Stop met de huidige taak en wacht op een nieuwe opdracht.");
+        // Projectmodus: Claude Code's own work (a build, a command) stops too; the conversation stays.
+        HaltTurn("De gebruiker heeft op de noodstop gedrukt. Stop met de huidige taak en wacht op een nieuwe opdracht.");
+        _toolTurn = false;
         _confirm.Answer(false); // a popup of a step that was not cancelled above (e.g. a background task's own executor)
         lock (_sync)
         {
@@ -966,7 +1044,7 @@ public sealed class VoxSession : IAsyncDisposable
 
     private void BeginTurn(TurnSource source)
     {
-        if (source != TurnSource.Check) NewRequest();
+        if (source != TurnSource.Check) { NewRequest(); _halted = false; _taskWorked = false; }
         lock (_sync)
         {
             _turnSource = source;
@@ -1108,10 +1186,56 @@ public sealed class VoxSession : IAsyncDisposable
     /// <summary>Whether a project can be chosen with the current models: Claude talks, through the subscription.</summary>
     public bool ProjectModeAvailable => _settings.InputProvider == AiProvider.Claude && _settings.ClaudeAccess == ClaudeAccess.Subscription;
 
+    /// <summary>The model the Claude CLI talks with: the project's own model in the projectmodus.</summary>
+    internal static string CliModel(VoxSettings s) =>
+        s.ProjectModeActive && !string.IsNullOrWhiteSpace(s.ProjectModel) ? s.ProjectModel : s.ClaudeModel;
+
+    /// <summary>The project conversation for the chat window: requests, answers, thinking, steps and changed files.</summary>
+    public Claude.ProjectTranscript ProjectTranscript { get; }
+
+    /// <summary>The last window of the user (not Vox's own), e.g. to give the keyboard back after typing in Vox.</summary>
+    public IntPtr UserWindow => _userWindow;
+
+    /// <summary>The chat window shows the conversation of the chosen project, also before Claude starts.</summary>
+    private void LoadProjectTranscript()
+    {
+        if (ProjectFolder is not { } folder) return;
+        var id = Claude.ClaudeProject.Conversation(folder, _settings.ClaudeAccount);
+        if (id is null) { if (ProjectTranscript.Folder != folder || ProjectTranscript.ConversationId is not null) ProjectTranscript.Restart(folder); return; }
+        ProjectTranscript.Begin(folder, id, Claude.ClaudeProject.ConversationFile(id, _settings.ClaudeAccount));
+    }
+
+    /// <summary>Model, effort or "hele computer" for project work, from the overlay: Claude continues the conversation with it.</summary>
+    public async Task SetProjectChoicesAsync(string? model = null, string? effort = null, bool? wholeComputer = null, bool? auto = null)
+    {
+        bool autoChanged = auto is { } wanted && wanted != _settings.ProjectAutoMode;
+        if (auto is { } on) _settings.ProjectAutoMode = on;
+        if (model is not null) _settings.ProjectModel = model;
+        if (effort is not null && Claude.ClaudeProject.Efforts.Contains(effort)) _settings.ProjectEffort = effort;
+        if (wholeComputer is { } whole) _settings.ProjectTestOwnWindowsOnly = !whole;
+        ApplyProjectGuard();
+        VoxLog.Write($"Projectmodus: model {_settings.ProjectModel}, effort {_settings.ProjectEffort}, {(_settings.ProjectTestOwnWindowsOnly ? "alleen het project" : "hele computer")}{(_settings.ProjectAutoMode ? ", auto-modus" : "")}");
+        if (ProjectFolder is not null)
+        {
+            if (autoChanged)
+                ProjectTranscript.Note(_settings.ProjectAutoMode
+                    ? "Auto-modus aan: gewone opdrachten gaan door zonder vraag. Versturen, onherstelbaar weggooien en belangrijke stappen op het scherm bevestig je nog wel."
+                    : "Auto-modus uit: Vox vraagt weer toestemming per opdracht.");
+            else ProjectTranscript.Note($"Verder met {ModelLabel(_settings.ProjectModel)}, denkniveau {_settings.ProjectEffort}, " +
+                (_settings.ProjectTestOwnWindowsOnly ? "alleen het project bedienen." : "hele computer bedienen."));
+            await DisconnectAsync().ConfigureAwait(false); // the next request resumes the conversation with the new choices
+        }
+        UpdateStatus();
+    }
+
+    public static string ModelLabel(string id) =>
+        Claude.ClaudeChat.Models.FirstOrDefault(m => m.Id == id) is { } m ? m.Label.Split(" — ")[0] : id;
+
     internal static Claude.ClaudeProjectOptions? ProjectOptions(VoxSettings s) =>
         s.ProjectModeActive
             ? new Claude.ClaudeProjectOptions(Claude.ClaudeProject.Normalize(s.ProjectFolder),
-                Claude.ClaudeProject.Efforts.Contains(s.ProjectEffort) ? s.ProjectEffort : Claude.ClaudeProject.DefaultEffort, s.ProjectAllowSafeCommands)
+                Claude.ClaudeProject.Efforts.Contains(s.ProjectEffort) ? s.ProjectEffort : Claude.ClaudeProject.DefaultEffort, s.ProjectAllowSafeCommands,
+                WholeComputer: !s.ProjectTestOwnWindowsOnly, Auto: s.ProjectAutoMode)
             : null;
 
     /// <summary>Switches the project folder ("" = projectmodus off); the next request starts Claude there.</summary>
@@ -1121,6 +1245,8 @@ public sealed class VoxSession : IAsyncDisposable
         if (folder.Length > 0 && Claude.ClaudeProject.Problem(folder) is { } problem) throw new InvalidOperationException(problem);
         if (string.Equals(folder, _settings.ProjectFolder, StringComparison.OrdinalIgnoreCase)) return;
         _settings.ProjectFolder = folder;
+        ApplyProjectGuard(); // on with the folder, off without it
+        LoadProjectTranscript();
         if (folder.Length > 0) Claude.ClaudeProject.Touch(folder);
         VoxLog.Write(folder.Length > 0 ? "Projectmodus: " + folder : "Projectmodus uit");
         _resumptionHandle = null;
@@ -1128,12 +1254,75 @@ public sealed class VoxSession : IAsyncDisposable
         UpdateStatus();
     }
 
-    /// <summary>"Nieuw gesprek" in the project: Claude forgets the kept conversation and starts over.</summary>
+    /// <summary>"Nieuw gesprek" in the project: Claude starts over; the current conversation stays in the list to go back to.</summary>
     public async Task NewProjectConversationAsync()
     {
         if (ProjectFolder is not { } folder) return;
         Claude.ClaudeProject.ForgetConversation(folder, _settings.ClaudeAccount);
+        ProjectTranscript.Restart(folder);
         VoxLog.Write("Projectmodus: nieuw gesprek in " + folder);
+        await DisconnectAsync().ConfigureAwait(false);
+        UpdateStatus();
+    }
+
+    /// <summary>The kept conversations of the project, most recently used first.</summary>
+    public IReadOnlyList<Claude.ProjectConversation> ProjectConversations() =>
+        ProjectFolder is { } folder ? Claude.ClaudeProject.Conversations(folder, _settings.ClaudeAccount) : [];
+
+    /// <summary>Goes back to another kept conversation of the project: the chat shows it and the next request continues it.</summary>
+    public async Task SwitchProjectConversationAsync(string id)
+    {
+        if (ProjectFolder is not { } folder || id == ProjectTranscript.ConversationId) return;
+        if (Claude.ClaudeProject.ConversationFile(id, _settings.ClaudeAccount) is not { } file)
+            throw new InvalidOperationException("Dat gesprek bestaat niet meer.");
+        Claude.ClaudeProject.SelectConversation(folder, _settings.ClaudeAccount, id);
+        VoxLog.Write("Projectmodus: terug naar gesprek " + id);
+        await DisconnectAsync().ConfigureAwait(false);
+        ProjectTranscript.Begin(folder, id, file);
+        UpdateStatus();
+    }
+
+    /// <summary>The conversations of the user's own Claude Code in this project, most recently used first (reads files: not on the UI thread).</summary>
+    public IReadOnlyList<Claude.AppConversation> AppConversations() =>
+        ProjectFolder is { } folder ? Claude.AppConversations.List(folder, Claude.ClaudeProject.KnownIds(folder, _settings.ClaudeAccount)) : [];
+
+    /// <summary>Loads a conversation of the user's own Claude Code to read; the project conversation of Vox stays as it is.</summary>
+    public Claude.ProjectTranscript ReadAppConversation(Claude.AppConversation c)
+    {
+        var view = new Claude.ProjectTranscript(ProjectTranscript.DescribeVoxTool) { KeepChanges = false };
+        view.Begin(ProjectFolder ?? "", c.Id, c.File);
+        return view;
+    }
+
+    /// <summary>The Claude account Vox works with, for the question before a conversation goes there.</summary>
+    public Task<string> DescribeClaudeAccountAsync(CancellationToken ct) => Claude.ClaudeCli.DescribeAccountAsync(_settings.ClaudeAccount, ct);
+
+    /// <summary>
+    /// Continues a conversation of the user's own Claude Code in a copy, with the Claude account of Vox. Call this only
+    /// after the user agreed: at the next request the whole history goes to that account (perhaps another organisation).
+    /// </summary>
+    public async Task ContinueAppConversationAsync(Claude.AppConversation c)
+    {
+        if (ProjectFolder is not { } folder) return;
+        if (ProjectTranscript.Busy) throw new InvalidOperationException("Claude is nog bezig; wacht tot hij klaar is of stop hem eerst.");
+        var account = _settings.ClaudeAccount;
+        var (id, file) = await Task.Run(() => Claude.AppConversations.Copy(c, folder, account)).ConfigureAwait(false);
+        Claude.ClaudeProject.SaveImported(folder, account, id, c.Title);
+        VoxLog.Write($"Projectmodus: verder in een kopie van Claude Code-gesprek {c.Id} als {id}");
+        await DisconnectAsync().ConfigureAwait(false);
+        await Task.Run(() => ProjectTranscript.Begin(folder, id, file)).ConfigureAwait(false);
+        ProjectTranscript.Note("Kopie van een gesprek uit Claude Code. Wat je hier verder doet, komt niet in de Claude Code-app terecht.");
+        UpdateStatus();
+    }
+
+    /// <summary>Takes a conversation off the project's list; the current one: the next request starts a new conversation.</summary>
+    public async Task RemoveProjectConversationAsync(string id)
+    {
+        if (ProjectFolder is not { } folder) return;
+        bool current = id == ProjectTranscript.ConversationId;
+        Claude.ClaudeProject.RemoveConversation(folder, _settings.ClaudeAccount, id);
+        if (!current) return;
+        ProjectTranscript.Restart(folder);
         await DisconnectAsync().ConfigureAwait(false);
         UpdateStatus();
     }
@@ -1147,7 +1336,7 @@ public sealed class VoxSession : IAsyncDisposable
             {
                 AiProvider.ChatGpt => new CodexLiveConnection(_settings.ChatGptModel, () => _settings.ResponseMode != ResponseMode.TextOnly, _settings.OnlyRespondToRequests),
                 AiProvider.Claude when _settings.ClaudeAccess == ClaudeAccess.Subscription =>
-                    new Claude.ClaudeCliLiveConnection(_settings.ClaudeModel, () => _settings.ResponseMode != ResponseMode.TextOnly, _settings.ClaudeAccount, ProjectOptions(_settings)),
+                    new Claude.ClaudeCliLiveConnection(CliModel(_settings), () => _settings.ResponseMode != ResponseMode.TextOnly, _settings.ClaudeAccount, ProjectOptions(_settings), _ask, ProjectTranscript),
                 AiProvider.Claude => new Claude.ClaudeLiveConnection(VoxSettings.LoadClaudeKey(), _settings.ClaudeModel, () => _settings.ResponseMode != ResponseMode.TextOnly),
                 _ => new LiveClient(),
             };
@@ -1320,6 +1509,8 @@ public sealed class VoxSession : IAsyncDisposable
             case InterruptedEvent:
                 _player?.Clear();
                 lock (_sync) { _modelGenerating = false; _suppressTurn = false; }
+                _halted = false; // the user talks: a new request
+                _taskWorked = false;
                 Interrupted?.Invoke();
                 break;
 
@@ -1329,6 +1520,9 @@ public sealed class VoxSession : IAsyncDisposable
 
             case TurnCompleteEvent:
                 int? latency;
+                // A background task (Computer Use) still running: the task is not done yet; its report ends it later.
+                bool worked = _taskWorked && !_halted && !_computerUse.IsWorking && !_computerUse.IsPaused;
+                if (_halted) _taskWorked = false;
                 lock (_sync)
                 {
                     _modelGenerating = false;
@@ -1337,13 +1531,25 @@ public sealed class VoxSession : IAsyncDisposable
                     _turnSource = TurnSource.None;
                     latency = _lastLatencyMs;
                     _toolTurn = false;
+                    _halted = false; // the stopped turn is over
                 }
                 AssistantTurnComplete?.Invoke(latency);
-                if (_acted && _checks < MaxChecks) _ = CheckResultAsync(Volatile.Read(ref _request));
+                if (_acted && _checks < MaxChecks) _ = CheckThenFinishAsync(Volatile.Read(ref _request), worked);
+                else if (worked) FinishTask();
+                break;
+
+            case ToolCallEvent tc when _halted:
+                // The user stopped this turn: what the model still asks for in it is refused, not done.
+                VoxLog.Write($"Gestopt door de gebruiker: {string.Join(", ", tc.Calls.Select(c => c.Name))} niet uitgevoerd");
+                foreach (var call in tc.Calls)
+                    if (client.IsOpen)
+                        client.SendToolResponse(call.Id, call.Name, new JsonObject { ["ok"] = false, ["error"] = _haltReason }, null, null);
                 break;
 
             case ToolCallEvent tc:
                 _toolTurn = true;
+                _taskWorked = true;
+                Interlocked.Exchange(ref _lastScreenStepTicks, DateTime.UtcNow.Ticks);
                 MarkFirstResponse();
                 ToolCallsReceived?.Invoke(tc.Calls.Count);
                 if (tc.Calls.Count > 1) VoxLog.Write($"Model stuurt {tc.Calls.Count} tool-aanroepen in één beurt");
@@ -1357,8 +1563,22 @@ public sealed class VoxSession : IAsyncDisposable
                     {
                         if (client.IsOpen)
                             client.SendToolResponse(call.Id, call.Name, response, scheduling, image);
+                        Interlocked.Exchange(ref _lastScreenStepTicks, DateTime.UtcNow.Ticks);
                     });
                 }
+                break;
+
+            case ExternalStepEvent step:
+                // Projectmodus: a step of Claude Code's own tools, shown like Vox's own (Vox does not run it).
+                MarkFirstResponse();
+                _taskWorked = true;
+                if (step.Ok is null) ToolStarted?.Invoke(new ToolActivity(step.Id, step.Name, step.Display));
+                else ToolFinished?.Invoke(new ToolActivity(step.Id, step.Name, step.Display) { Ok = step.Ok, Message = step.Message });
+                UpdateStatus();
+                break;
+
+            case ProgressEvent progress:
+                Info?.Invoke(progress.Text);
                 break;
 
             case ToolCallCancellationEvent tcc:

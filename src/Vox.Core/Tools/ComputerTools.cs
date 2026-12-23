@@ -381,6 +381,8 @@ public static class ComputerTools
             if (fg is null || WindowManager.IsOwnWindow(fg.Handle))
                 return ToolResult.Fail("Er is geen actief venster om in te typen. Klik eerst op het juiste venster (of gebruik open_app of focus_window als die er zijn).");
         }
+        // Projectmodus with "alleen eigen testvensters": keys and clicks only for the program under test.
+        if (ProjectWindowGuard.ForegroundProblem() is { } notOwn) return ToolResult.Fail(notOwn);
         if (ScreenFreshness.CheckWindow() is { } unseen) return unseen;
         await KeyboardInput.WaitForModifiersReleasedAsync(TimeSpan.FromSeconds(1.5), ct).ConfigureAwait(false);
         return null;

@@ -29,6 +29,9 @@ internal static class PointerGuard
         try
         {
             if (!allowOtherWindows && Outside(strokes, frame) is { } fail) return fail;
+            // Projectmodus with "alleen eigen testvensters": every point must land on the tested program, other_window or not.
+            if (ProjectWindowGuard.Active && Sample(strokes).Select(ProjectWindowGuard.PointProblem).FirstOrDefault(m => m is not null) is { } notOwn)
+                return ToolResult.Fail(notOwn);
             await action().ConfigureAwait(false);
             return null;
         }

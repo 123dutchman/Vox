@@ -16,7 +16,10 @@ public partial class SettingsWindow : Window
     /// <summary>The API key to use (existing or newly entered).</summary>
     public string? ApiKey { get; private set; }
 
-    public SettingsWindow(VoxSettings settings, bool firstRun, string? deviceInfo = null)
+    /// <summary>The user asked for the setup wizard instead; nothing of this window is saved.</summary>
+    public bool SetupRequested { get; private set; }
+
+    public SettingsWindow(VoxSettings settings, string? deviceInfo = null)
     {
         InitializeComponent();
         _original = settings;
@@ -24,8 +27,6 @@ public partial class SettingsWindow : Window
         ApiKey = VoxSettings.LoadApiKey();
         _hasExistingKey = !string.IsNullOrEmpty(ApiKey);
 
-        Intro.Visibility = firstRun ? Visibility.Visible : Visibility.Collapsed;
-        if (firstRun) Tabs.SelectedItem = AiTab; // the Gemini key is the first thing to fill in
         if (VoxSettings.ApiKeyFromEnvironment)
             ApiKeyHint.Text = "De key komt nu uit de omgevingsvariabele GEMINI_API_KEY. Die heeft voorrang op een opgeslagen key.";
         else if (!_hasExistingKey)
@@ -46,9 +47,14 @@ public partial class SettingsWindow : Window
         HotkeyListenBox.Text = settings.Hotkeys.Listen;
         HotkeyStopBox.Text = settings.Hotkeys.EmergencyStop;
         SelectByTag(PositionBox, settings.OverlayPosition);
+        AutostartBox.IsChecked = Autostart.IsOn;
+        SetupButton.Click += (_, _) => { SetupRequested = true; DialogResult = false; };
         AutoCollapseBox.IsChecked = settings.OverlayAutoCollapse;
         DebugMessagesBox.IsChecked = settings.ShowDebugMessages;
         StopOnMouseBox.IsChecked = settings.StopOnMouseMove;
+        ShowMouseMovementBox.IsChecked = settings.ShowMouseMovement;
+        FlashWhenDoneBox.IsChecked = settings.FlashWhenDone;
+        FlashTestButton.Click += (_, _) => EdgeFlash.Show();
         SystemPromptBox.Text = settings.SystemPrompt;
         CustomInstructionsBox.Text = settings.CustomInstructions;
         SelectByTag(TextMethodBox, settings.TextInputMethod);
@@ -85,6 +91,7 @@ public partial class SettingsWindow : Window
             : _hasClaudeKey ? "Er is een sleutel opgeslagen (versleuteld met DPAPI). Laat leeg om die te houden." : "Wordt versleuteld opgeslagen voor jouw Windows-account (DPAPI).";
         InputProviderBox.SelectionChanged += (_, _) => UpdateProviderHint();
         ControlProviderBox.SelectionChanged += (_, _) => UpdateProviderHint();
+        ComputerUseModelBox.SelectionChanged += (_, _) => UpdateProviderHint();
         SelectByTag(ClaudeAccessBox, settings.ClaudeAccess.ToString());
         ClaudeAccessBox.SelectionChanged += (_, _) => UpdateProviderHint();
         ChatGptLoginButton.Click += async (_, _) => await SignInAsync();
@@ -99,6 +106,17 @@ public partial class SettingsWindow : Window
         SelectByTag(ProjectEffortBox, settings.ProjectEffort);
         if (ProjectEffortBox.SelectedItem is null) SelectByTag(ProjectEffortBox, Vox.Core.Claude.ClaudeProject.DefaultEffort);
         ProjectSafeCommandsBox.IsChecked = settings.ProjectAllowSafeCommands;
+        ProjectAutoBox.IsChecked = settings.ProjectAutoMode;
+        foreach (var m in Vox.Core.Claude.ClaudeChat.Models) ProjectModelBox.Items.Add(new ComboBoxItem { Content = m.Label, Tag = m.Id });
+        if (!Vox.Core.Claude.ClaudeChat.Models.Any(m => m.Id == settings.ProjectModel) && settings.ProjectModel.Length > 0)
+            ProjectModelBox.Items.Add(new ComboBoxItem { Content = settings.ProjectModel, Tag = settings.ProjectModel });
+        SelectByTag(ProjectModelBox, settings.ProjectModel);
+        SelectByTag(ProjectScopeBox, settings.ProjectTestOwnWindowsOnly ? "project" : "all");
+        ProjectChatBox.IsChecked = settings.ProjectChatVisible;
+        ChatTransparencySlider.Maximum = VoxSettings.MaxChatTransparency;
+        ChatTransparencySlider.ValueChanged += (_, e) => ChatTransparencyValue.Text = $"{(int)e.NewValue}%";
+        ChatTransparencySlider.Value = settings.ProjectChatTransparency;
+        ChatTransparencyValue.Text = $"{(int)ChatTransparencySlider.Value}%";
         ProjectBrowseButton.Click += (_, _) => BrowseProject();
         ProjectClearButton.Click += (_, _) => { ProjectFolderBox.Text = ""; UpdateProjectHint(); };
         ProjectFolderBox.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdateProjectHint()));
@@ -109,9 +127,8 @@ public partial class SettingsWindow : Window
         ResetPromptButton.Click += (_, _) => SystemPromptBox.Text = VoxSettings.DefaultSystemPrompt;
         SaveButton.Click += (_, _) => Save();
         TestButton.Click += async (_, _) => await TestAsync();
-        Loaded += (_, _) => { if (firstRun) ApiKeyBox.Focus(); };
         // Opened from the tray or the overlay (which never takes focus), Windows would leave it behind other windows.
-        ContentRendered += (_, _) => BringToFront();
+        ContentRendered += (_, _) => BringToFront(this);
     }
 
     private void UpdateProviderHint()
@@ -126,10 +143,18 @@ public partial class SettingsWindow : Window
             ("Claude", _) => $"Claude leest je getypte opdrachten (geen spraak) en geeft elke actie als taak door aan {Name(control)}.",
             (_, "ChatGpt") => "Gemini Live praat met je (snel); ChatGPT voert elke actie op de computer uit als taak: nauwkeuriger, maar enkele seconden per stap.",
             (_, "Claude") => "Gemini Live praat met je (snel); Claude voert elke actie op de computer uit als taak: nauwkeurig, enkele seconden per stap.",
-            _ => "Gemini Live praat met je en bedient de computer zelf; lastige taken gaan naar het Computer Use-model (tabblad Bediening).",
+            _ => "Gemini Live praat met je en bedient de computer zelf; lastige taken gaan naar het model voor de achtergrond (tabblad Bediening, standaard Claude).",
         };
         static string Name(string tag) => tag switch { "ChatGpt" => "ChatGPT", "Claude" => "Claude", _ => "Gemini (Computer Use)" };
-        ClaudePanel.Visibility = input == "Claude" || control == "Claude" ? Visibility.Visible : Visibility.Collapsed;
+        // Background tasks: the control choice, or with Gemini as control the Computer Use model (Claude or a Gemini model).
+        var background = control != "Gemini" ? control : TagOf(ComputerUseModelBox) == VoxSettings.ClaudeComputerUse ? "Claude" : "Gemini";
+        ComputerUseModelBox.Visibility = control == "Gemini" ? Visibility.Visible : Visibility.Collapsed;
+        ComputerUseHint.Text = control == "Gemini"
+            ? (background == "Claude"
+                ? "Gemini Live bedient de computer zelf; lastige taken geeft het aan Claude, met de Claude-toegang hieronder bij Modellen (abonnement of API-sleutel)."
+                : "Gemini Live bedient de computer zelf; lastige taken gaan naar dit Gemini-model.")
+            : $"Lastige taken op de achtergrond doet {Name(control)}, net als de besturing (Modellen → Besturing). Een apart model kiezen kan alleen als Gemini de computer bedient.";
+        ClaudePanel.Visibility = input == "Claude" || background == "Claude" ? Visibility.Visible : Visibility.Collapsed;
         bool subscription = TagOf(ClaudeAccessBox) != "ApiKey";
         ClaudeKeyPanel.Visibility = subscription ? Visibility.Collapsed : Visibility.Visible;
         ClaudeAccountPanel.Visibility = subscription ? Visibility.Visible : Visibility.Collapsed;
@@ -225,17 +250,17 @@ public partial class SettingsWindow : Window
     private string _claudeAccount = "";
     private bool _claudeBusy;
 
-    /// <summary>Fills the account list with the sign-in state of each account (organisation, plan, e-mail).</summary>
     /// <summary>Puts the window in front of everything, also when Windows' foreground lock would keep it behind.</summary>
-    private void BringToFront()
+    internal static void BringToFront(Window window)
     {
-        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
         if (Vox.Automation.WindowManager.Activate(hwnd)) return;
-        Topmost = true; // last resort: at least visible on top
-        Topmost = false;
-        Activate();
+        window.Topmost = true; // last resort: at least visible on top
+        window.Topmost = false;
+        window.Activate();
     }
 
+    /// <summary>Fills the account list with the sign-in state of each account (organisation, plan, e-mail).</summary>
     private async Task LoadClaudeAccountsAsync(string select)
     {
         _claudeBusy = true;
@@ -420,6 +445,8 @@ public partial class SettingsWindow : Window
         s.OverlayAutoCollapse = AutoCollapseBox.IsChecked == true;
         s.ShowDebugMessages = DebugMessagesBox.IsChecked == true;
         s.StopOnMouseMove = StopOnMouseBox.IsChecked == true;
+        s.ShowMouseMovement = ShowMouseMovementBox.IsChecked == true;
+        s.FlashWhenDone = FlashWhenDoneBox.IsChecked == true;
         s.SystemPrompt = SystemPromptBox.Text.Trim();
         s.CustomInstructions = CustomInstructionsBox.Text.Trim();
         s.TextInputMethod = TagOf(TextMethodBox);
@@ -448,6 +475,11 @@ public partial class SettingsWindow : Window
         s.ProjectFolder = projectFolder.Length > 0 && projectProblem is null ? Vox.Core.Claude.ClaudeProject.Normalize(projectFolder) : projectFolder;
         if (TagOf(ProjectEffortBox) is { Length: > 0 } effort) s.ProjectEffort = effort;
         s.ProjectAllowSafeCommands = ProjectSafeCommandsBox.IsChecked == true;
+        s.ProjectAutoMode = ProjectAutoBox.IsChecked == true;
+        s.ProjectTestOwnWindowsOnly = TagOf(ProjectScopeBox) != "all";
+        if (TagOf(ProjectModelBox) is { Length: > 0 } projectModel) s.ProjectModel = projectModel;
+        s.ProjectChatVisible = ProjectChatBox.IsChecked == true;
+        s.ProjectChatTransparency = (int)ChatTransparencySlider.Value;
 
         if (string.IsNullOrWhiteSpace(key) && s.NeedsGeminiKey) error = "Vul een Gemini API-key in (of kies ChatGPT of Claude voor zowel invoer als besturing).";
         else if (s.UsesClaude && s.ClaudeAccess == ClaudeAccess.ApiKey && string.IsNullOrWhiteSpace(ClaudeKeyBox.Password) && !_hasClaudeKey && !VoxSettings.ClaudeKeyFromEnvironment)
@@ -476,6 +508,8 @@ public partial class SettingsWindow : Window
             VoxSettings.SaveClaudeKey(ClaudeKeyBox.Password);
         if (s.ProjectFolder.Length > 0 && Vox.Core.Claude.ClaudeProject.Problem(s.ProjectFolder) is null)
             Vox.Core.Claude.ClaudeProject.Touch(s.ProjectFolder);
+        if (Autostart.Set(AutostartBox.IsChecked == true) is { } autostartError)
+            MessageBox.Show(this, autostartError, "Vox", MessageBoxButton.OK, MessageBoxImage.Warning);
         Result = s;
         ApiKey = key;
         DialogResult = true;

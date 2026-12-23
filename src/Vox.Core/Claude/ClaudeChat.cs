@@ -22,12 +22,14 @@ public sealed record ClaudeReply(string Text, IReadOnlyList<ClaudeToolCall> Call
 /// </summary>
 public sealed class ClaudeChat
 {
-    public const string DefaultModel = "claude-opus-5-5";
+    public const string DefaultModel = "claude-opus-5-6";
 
     public static readonly ClaudeModelInfo[] Models =
     [
-        new("claude-opus-5-5", "Claude Opus 5.5 — slimst ($4 / $20 per miljoen tokens)", true),
-        new("claude-sonnet-5-5", "Claude Sonnet 5.5 — snel en goed ($2 / $10)", true),
+        new("claude-opus-5-6", "Claude Opus 5.6 — nieuwste en slimst ($4 / $20 per miljoen tokens)", true),
+        new("claude-opus-5-5", "Claude Opus 5.5 — vorige versie ($4 / $20 per miljoen tokens)", true),
+        new("claude-sonnet-5-6", "Claude Sonnet 5.6 — snel en goed ($2 / $10)", true),
+        new("claude-sonnet-5-5", "Claude Sonnet 5.5 — vorige versie ($2 / $10)", true),
         new("claude-haiku-5-5", "Claude Haiku 5.5 — snelst en goedkoopst ($0,10 / $0,50)", false),
     ];
 

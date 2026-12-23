@@ -257,7 +257,8 @@ public sealed class ToolExecutor : IDisposable
         ConfirmGate.Budget.Value = new ToolBudget(timeout, tool.Timeout, on => job.Confirming = on);
         try
         {
-            result = dialog is not null
+            result = ProjectWindowGuard.RefuseTool(call.Name) is { } refusal ? ToolResult.Fail(refusal)
+                : dialog is not null
                 // Keys or clicks meant for the window behind it would land in the dialog: stop and let the model look.
                 ? ToolResult.Fail($"Niet uitgevoerd: na de vorige stap opende het venster '{dialog}'. De rest van de stappen was gepland zonder dat venster. Bekijk het schermbeeld en handel het eerst af (een knop, escape of enter).")
                 : await tool.Handler(call.Args, timeout.Token).ConfigureAwait(false);

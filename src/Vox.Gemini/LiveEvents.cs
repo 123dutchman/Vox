@@ -32,6 +32,15 @@ public sealed record ToolCallEvent(IReadOnlyList<FunctionCall> Calls) : LiveEven
 
 public sealed record ToolCallCancellationEvent(IReadOnlyList<string> Ids) : LiveEvent;
 
+/// <summary>
+/// A step the model takes with its own tools (Claude Code in the projectmodus: a command, a file it edits): Vox does
+/// not run it, only shows it. Ok is null when the step starts, true or false when it is done.
+/// </summary>
+/// <summary>A short line about long-running work (e.g. "Claude werkt aan Proef (2 min, 14 stappen)"): shown, not spoken.</summary>
+public sealed record ProgressEvent(string Text) : LiveEvent;
+
+public sealed record ExternalStepEvent(string Id, string Name, string Display, bool? Ok = null, string? Message = null) : LiveEvent;
+
 public sealed record GoAwayEvent(string? TimeLeft) : LiveEvent;
 
 public sealed record ResumptionUpdateEvent(string? NewHandle, bool Resumable) : LiveEvent;

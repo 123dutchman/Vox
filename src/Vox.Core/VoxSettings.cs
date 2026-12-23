@@ -82,8 +82,21 @@ public sealed class VoxSettings
     /// <summary>The user's own standing instructions ("open YouTube always in Chrome"), for every model that works for Vox.</summary>
     public string CustomInstructions { get; set; } = "";
 
-    /// <summary>Model for the Computer Use subagent (layer 5).</summary>
-    public string ComputerUseModel { get; set; } = "gemini-3.8-flash";
+    /// <summary>
+    /// Model for the Computer Use subagent (layer 5) when Gemini controls the computer: a Gemini Computer Use model, or
+    /// <see cref="ClaudeComputerUse"/> for Claude (subscription or API key). With ChatGPT or Claude as control, that one does the tasks.
+    /// </summary>
+    public string ComputerUseModel { get; set; } = ClaudeComputerUse;
+
+    public const string ClaudeComputerUse = "claude";
+
+    /// <summary>The one-time move to Claude for background tasks is done (a later Gemini choice stays).</summary>
+    public bool ComputerUseClaudeDefaulted { get; set; }
+
+    /// <summary>Who does background tasks (computer_use_task): the control choice, or with Gemini the Computer Use model.</summary>
+    [JsonIgnore]
+    public AiProvider BackgroundProvider =>
+        ControlProvider != AiProvider.Gemini ? ControlProvider : ComputerUseModel == ClaudeComputerUse ? AiProvider.Claude : AiProvider.Gemini;
     public int ComputerUseMaxSteps { get; set; } = 40;
 
     [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -108,6 +121,10 @@ public sealed class VoxSettings
     public bool ShowDebugMessages { get; set; } = true;
     /// <summary>Stop Vox when the user clearly moves the mouse while Vox works on the screen (a small bump does not count).</summary>
     public bool StopOnMouseMove { get; set; } = true;
+    /// <summary>The pointer glides visibly to where Vox clicks (otherwise it jumps there, or does not move for clicks via UI Automation).</summary>
+    public bool ShowMouseMovement { get; set; } = true;
+    /// <summary>A neon blue line flickers around the screen when Vox finished a task in which it did something.</summary>
+    public bool FlashWhenDone { get; set; } = true;
     public bool VerboseProtocolLog { get; set; }
 
     /// <summary>Let the model start apps, switch windows and type (phase 2 tools).</summary>
@@ -169,17 +186,57 @@ public sealed class VoxSettings
     /// <summary>Effort of the Claude CLI in the projectmodus (low, medium, high, xhigh).</summary>
     public string ProjectEffort { get; set; } = Vox.Core.Claude.ClaudeProject.DefaultEffort;
 
+    /// <summary>The Claude model for project work; apart from <see cref="ClaudeModel"/> (Claude outside a project).</summary>
+    public string ProjectModel { get; set; } = Vox.Core.Claude.ClaudeChat.DefaultModel;
+
+    /// <summary>The project chat window (conversation, thinking, changed files) is shown in the projectmodus.</summary>
+    public bool ProjectChatVisible { get; set; } = true;
+
+    /// <summary>Where the project chat window was: left, top, width, height (empty: Vox chooses).</summary>
+    public double[] ProjectChatBounds { get; set; } = [];
+
+    /// <summary>How transparent the background of the project chat window is, in percent. The text stays opaque.</summary>
+    public int ProjectChatTransparency { get; set; } = 5;
+
+    /// <summary>More than this and the window itself is hard to find (and at 100% clicks would fall through it).</summary>
+    public const int MaxChatTransparency = 80;
+
+    /// <summary>The opacity of the chat background, 0-255, also with a value out of range in the settings file.</summary>
+    [JsonIgnore]
+    public byte ProjectChatAlpha => (byte)Math.Round(255 * (100 - Math.Clamp(ProjectChatTransparency, 0, MaxChatTransparency)) / 100.0);
+
+    /// <summary>The flows panel of the project chat window is unfolded.</summary>
+    public bool ProjectFlowsOpen { get; set; }
+
     /// <summary>In the projectmodus Claude may build, test and run without asking (dotnet build/test/run, npm test/run).</summary>
     public bool ProjectAllowSafeCommands { get; set; } = true;
+
+    /// <summary>
+    /// Auto mode in the projectmodus: Claude Code's own check decides about ordinary commands instead of the user.
+    /// Sending and throwing work away still ask, and so do the important steps on the screen.
+    /// </summary>
+    public bool ProjectAutoMode { get; set; }
+
+    /// <summary>
+    /// In the projectmodus Vox operates only windows of programs from the project folder or started by Claude, never
+    /// the user's other apps (PLAN-PROJECT.md §6). False: Claude may use the whole computer while working in the project.
+    /// </summary>
+    public bool ProjectTestOwnWindowsOnly { get; set; } = true;
 
     /// <summary>Whether the projectmodus applies: a folder is chosen and Claude talks through the CLI.</summary>
     [JsonIgnore]
     public bool ProjectModeActive => ProjectFolder.Length > 0 && InputProvider == AiProvider.Claude && ClaudeAccess == ClaudeAccess.Subscription;
 
     /// <summary>Whether Claude does a job with these choices.</summary>
-    public bool UsesClaude => InputProvider == AiProvider.Claude || ControlProvider == AiProvider.Claude;
+    [JsonIgnore]
+    public bool UsesClaude => InputProvider == AiProvider.Claude || BackgroundProvider == AiProvider.Claude;
+
+    /// <summary>The projectmodus can be switched on: Claude is the input, through the CLI (subscription).</summary>
+    [JsonIgnore]
+    public bool ProjectModeAvailable => InputProvider == AiProvider.Claude && ClaudeAccess == ClaudeAccess.Subscription;
 
     /// <summary>Whether a Gemini API key is needed with these choices.</summary>
+    [JsonIgnore]
     public bool NeedsGeminiKey => InputProvider == AiProvider.Gemini || ControlProvider == AiProvider.Gemini;
     /// <summary>
     /// React only to requests meant for Vox; stay silent while the user talks with someone else (proactive audio plus
@@ -210,6 +267,9 @@ public sealed class VoxSettings
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
+    /// <summary>Settings were saved before: Vox has been set up on this pc.</summary>
+    public static bool Exists => File.Exists(SettingsPath);
+
     public static VoxSettings Load()
     {
         try
@@ -219,6 +279,12 @@ public sealed class VoxSettings
                 var loaded = JsonSerializer.Deserialize<VoxSettings>(File.ReadAllText(SettingsPath), JsonOptions) ?? new();
                 if (loaded.SystemPrompt == LegacyDefaultPromptV1 || string.IsNullOrWhiteSpace(loaded.SystemPrompt))
                     loaded.SystemPrompt = DefaultSystemPrompt;
+                // Once: Claude became the default for background tasks (22-12-2026); an older Gemini choice moves to it.
+                if (!loaded.ComputerUseClaudeDefaulted)
+                {
+                    loaded.ComputerUseModel = ClaudeComputerUse;
+                    loaded.ComputerUseClaudeDefaulted = true;
+                }
                 return loaded;
             }
         }
@@ -229,7 +295,11 @@ public sealed class VoxSettings
         return new VoxSettings();
     }
 
-    public void Save() => File.WriteAllText(SettingsPath, JsonSerializer.Serialize(this, JsonOptions));
+    public void Save()
+    {
+        ComputerUseClaudeDefaulted = true; // whatever is saved now is a choice made after the move to Claude
+        File.WriteAllText(SettingsPath, JsonSerializer.Serialize(this, JsonOptions));
+    }
 
     public VoxSettings Clone() =>
         JsonSerializer.Deserialize<VoxSettings>(JsonSerializer.Serialize(this, JsonOptions), JsonOptions)!;

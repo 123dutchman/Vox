@@ -4,6 +4,7 @@ using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using Vox.Audio;
 using Vox.Core;
+using Vox.Shared;
 
 namespace Vox.App;
 
@@ -14,6 +15,7 @@ public partial class App : System.Windows.Application
     private string _apiKey = "";
     private VoxSession? _session;
     private OverlayWindow? _overlay;
+    private ProjectChatWindow? _projectChat;
     private ConfirmWindow? _confirmWindow;
     private TrayIcon? _tray;
     private GlobalHotkeys? _hotkeys;
@@ -25,7 +27,8 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
-        _singleInstance = new Mutex(true, @"Local\Vox.SingleInstance", out bool isNew);
+        // A test Vox (own data folder, started by Claude while working on Vox) runs next to the user's own Vox.
+        _singleInstance = new Mutex(true, VoxPaths.IsTestInstance ? @"Local\Vox.SingleInstance.Test" : @"Local\Vox.SingleInstance", out bool isNew);
         if (!isNew)
         {
             MessageBox.Show("Vox draait al. Je vindt het in het systeemvak (rechtsonder).", "Vox",
@@ -47,18 +50,19 @@ public partial class App : System.Windows.Application
         _settings = VoxSettings.Load();
 
         var key = VoxSettings.LoadApiKey();
-        if (string.IsNullOrWhiteSpace(key) && _settings.NeedsGeminiKey)
+        if (Vox.Core.Setup.SetupChoices.Needed(_settings, key, VoxSettings.Exists))
         {
-            var dlg = new SettingsWindow(_settings, firstRun: true);
-            SetWindowIcon(dlg);
-            if (dlg.ShowDialog() != true || (string.IsNullOrWhiteSpace(dlg.ApiKey) && dlg.Result.NeedsGeminiKey))
+            var setup = new SetupWindow(_settings, firstRun: true);
+            SetWindowIcon(setup);
+            setup.ShowDialog();
+            if (!setup.Finished)
             {
                 Shutdown();
                 return;
             }
-            _settings = dlg.Result;
+            _settings = setup.Result;
             _settings.Save();
-            key = dlg.ApiKey;
+            key = setup.ApiKey;
         }
         _apiKey = key ?? "";
 
@@ -70,7 +74,11 @@ public partial class App : System.Windows.Application
         _confirmWindow = new ConfirmWindow(yes => confirmSession.AnswerConfirmation(yes));
         SetWindowIcon(_confirmWindow);
         _session.ConfirmationPrompt += p => Dispatcher.BeginInvoke(() => _confirmWindow?.ShowPrompt(p));
-        Vox.Automation.WindowManager.OwnWindowsClickThrough = on => Dispatcher.Invoke(() => _overlay.SetClickThrough(on));
+        Vox.Automation.WindowManager.OwnWindowsClickThrough = on => Dispatcher.Invoke(() => { _overlay.SetClickThrough(on); _projectChat?.SetClickThrough(on); });
+        _overlay.ShowProjectChat = () => ShowProjectChat(byUser: true);
+        _overlay.ShowProjectConversations = () => { ShowProjectChat(byUser: true); _projectChat?.ShowConversations(); };
+        _overlay.ProjectChoicesChanged = () => UpdateProjectChat();
+        UpdateProjectChat();
 
         _tray = new TrayIcon(
             toggleOverlay: () => Dispatcher.Invoke(() => _overlay.ToggleVisibility()),
@@ -116,6 +124,41 @@ public partial class App : System.Windows.Application
         }
     }
 
+    /// <summary>
+    /// The project chat window follows the projectmodus: shown while a project is chosen (unless the user hid it),
+    /// hidden without one. Also refreshes its project name and choices.
+    /// </summary>
+    private void UpdateProjectChat()
+    {
+        if (_session is null) return;
+        if (_session.ProjectFolder is null)
+        {
+            _projectChat?.Hide();
+            return;
+        }
+        if (_settings.ProjectChatVisible) ShowProjectChat(byUser: false);
+        else _projectChat?.Refresh();
+    }
+
+    private void ShowProjectChat(bool byUser)
+    {
+        if (_session is null || _session.ProjectFolder is null) return;
+        if (_projectChat is null)
+        {
+            _projectChat = new ProjectChatWindow(_session, _settings, SaveSettings);
+            SetWindowIcon(_projectChat);
+        }
+        _projectChat.Refresh();
+        if (byUser && !_settings.ProjectChatVisible)
+        {
+            _settings.ProjectChatVisible = true;
+            SaveSettings();
+        }
+        if (!_projectChat.IsVisible) _projectChat.Show();
+        if (_projectChat.WindowState == WindowState.Minimized) _projectChat.WindowState = WindowState.Normal;
+        if (byUser) _projectChat.Activate();
+    }
+
     private void SaveSettings()
     {
         try { _settings.Save(); }
@@ -137,25 +180,39 @@ public partial class App : System.Windows.Application
             }
             catch { /* device info is optional */ }
 
-            var dlg = new SettingsWindow(_settings, firstRun: false, devices);
+            var dlg = new SettingsWindow(_settings, devices);
             SetWindowIcon(dlg);
             if (dlg.ShowDialog() == true && (dlg.ApiKey is { Length: > 0 } || !dlg.Result.NeedsGeminiKey))
             {
-                var hotkeysChanged = dlg.Result.Hotkeys.FocusInput != _settings.Hotkeys.FocusInput
-                                     || dlg.Result.Hotkeys.Listen != _settings.Hotkeys.Listen
-                                     || dlg.Result.Hotkeys.EmergencyStop != _settings.Hotkeys.EmergencyStop;
-                CopySettings(dlg.Result, _settings);
-                _apiKey = dlg.ApiKey ?? "";
-                SaveSettings();
-                await _session.ApplySettingsAsync(_settings, _apiKey);
-                if (hotkeysChanged) InstallHotkeys();
-                _overlay?.RefreshFromSettings();
+                await ApplyAsync(_session, dlg.Result, dlg.ApiKey);
+            }
+            else if (dlg.SetupRequested)
+            {
+                var setup = new SetupWindow(_settings, firstRun: false);
+                SetWindowIcon(setup);
+                setup.ShowDialog();
+                if (setup.Finished) await ApplyAsync(_session, setup.Result, setup.ApiKey);
             }
         }
         finally
         {
             _settingsOpen = false;
         }
+    }
+
+    /// <summary>Takes over new settings while Vox runs: saves them and applies them to the session and the windows.</summary>
+    private async Task ApplyAsync(VoxSession session, VoxSettings result, string? apiKey)
+    {
+        var hotkeysChanged = result.Hotkeys.FocusInput != _settings.Hotkeys.FocusInput
+                             || result.Hotkeys.Listen != _settings.Hotkeys.Listen
+                             || result.Hotkeys.EmergencyStop != _settings.Hotkeys.EmergencyStop;
+        CopySettings(result, _settings);
+        _apiKey = apiKey ?? "";
+        SaveSettings();
+        await session.ApplySettingsAsync(_settings, _apiKey);
+        if (hotkeysChanged) InstallHotkeys();
+        _overlay?.RefreshFromSettings();
+        UpdateProjectChat();
     }
 
     /// <summary>Copies values into the shared settings instance (the overlay holds a reference to it).</summary>
@@ -184,6 +241,7 @@ public partial class App : System.Windows.Application
         _tray?.Dispose();
         _confirmWindow?.Close();
         _overlay?.Close();
+        _projectChat?.Quit();
         if (_session is not null)
         {
             var dispose = _session.DisposeAsync().AsTask();

@@ -37,7 +37,9 @@ public class ClaudeTests
     }
 
     [Theory]
+    [InlineData("claude-opus-5-6", true)]
     [InlineData("claude-opus-5-5", true)]
+    [InlineData("claude-sonnet-5-6", true)]
     [InlineData("claude-sonnet-5-5", true)]
     [InlineData("claude-haiku-5-5", false)] // Haiku has no server-side refusal fallback
     public void The_refusal_fallback_is_only_asked_where_the_model_has_one(string model, bool fallback)

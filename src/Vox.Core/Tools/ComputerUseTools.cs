@@ -120,7 +120,7 @@ public sealed class ComputerUseTools : IDisposable
     {
         if (IsPaused) Stop(); // a task that waits for a yes is not "running": the next step replaces it
         IComputerUseAgent agent;
-        var create = s.ControlProvider switch { AiProvider.ChatGpt => CreateChatGptAgent, AiProvider.Claude => CreateClaudeAgent, _ => null };
+        var create = s.BackgroundProvider switch { AiProvider.ChatGpt => CreateChatGptAgent, AiProvider.Claude => CreateClaudeAgent, _ => null };
         try
         {
             lock (_sync)
@@ -135,7 +135,7 @@ public sealed class ComputerUseTools : IDisposable
             }
         }
         catch (Exception ex) { return ToolResult.Fail("De achtergrondtaak kon niet starten: " + ex.Message); }
-        VoxLog.Write($"Computer Use start ({(create is not null ? s.ControlProvider.ToString() : s.ComputerUseModel)}): {goal}");
+        VoxLog.Write($"Computer Use start ({(create is not null ? s.BackgroundProvider.ToString() : s.ComputerUseModel)}): {goal}");
         return await RunAsync(agent, c => agent.StartAsync(goal, c), ct).ConfigureAwait(false);
     }
 

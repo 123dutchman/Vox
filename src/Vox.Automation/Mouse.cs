@@ -36,8 +36,44 @@ public static class MouseInput
         try { Send(input); } catch { }
     }
 
+    /// <summary>
+    /// The pointer glides visibly to where Vox clicks, so the user sees where that is (a jump is too fast to follow).
+    /// Off: the pointer jumps, as before.
+    /// </summary>
+    public static bool ShowMovement { get; set; } = true;
+
+    /// <summary>
+    /// Moves the pointer to <paramref name="to"/> in a short, smooth glide: 120–300 ms depending on the distance, slowing
+    /// down at the end. Without <see cref="ShowMovement"/> (or over a few pixels) it does nothing; the caller moves on.
+    /// </summary>
+    public static async Task GlideAsync(Point to, CancellationToken ct = default)
+    {
+        if (!ShowMovement) return;
+        var from = Position;
+        double dx = to.X - from.X, dy = to.Y - from.Y, distance = Math.Sqrt(dx * dx + dy * dy);
+        if (distance < 12) return;
+        var (ms, steps) = GlidePlan(distance);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 1; i <= steps; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            double t = (double)i / steps, eased = 1 - Math.Pow(1 - t, 3); // ease-out
+            Send(Move(new Point((int)Math.Round(from.X + dx * eased), (int)Math.Round(from.Y + dy * eased))));
+            var wait = ms * t - sw.Elapsed.TotalMilliseconds;
+            if (wait > 1) await Task.Delay(TimeSpan.FromMilliseconds(wait), ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Duration and number of moves of a glide over this distance (pixels).</summary>
+    internal static (int Ms, int Steps) GlidePlan(double distance)
+    {
+        int ms = (int)Math.Clamp(110 + distance * 0.12, 120, 300);
+        return (ms, Math.Max(6, ms / 15));
+    }
+
     public static async Task ClickAsync(Point p, MouseButton button = MouseButton.Left, int clicks = 1, CancellationToken ct = default)
     {
+        await GlideAsync(p, ct).ConfigureAwait(false);
         Send(Move(p));
         await Task.Delay(30, ct).ConfigureAwait(false); // let hover state settle (menus, web pages)
         var (down, up) = button switch
@@ -73,6 +109,7 @@ public static class MouseInput
         double perMove = pace is { } p ? StepPx / p.PxPerMs : steps.Count > MaxMoves ? 0.4 : MovePaceMs; // keep long drags under ~1.5 s
         if (pace is { } q && steps.Count * perMove > q.MaxMs) perMove = q.MaxMs / (double)steps.Count;
         var corners = pace is { CornerDwellMs: > 0 } ? Corners(path, vertexAt, CornerAngle) : [];
+        try { GlideAsync(path[0], ct).GetAwaiter().GetResult(); } catch (OperationCanceledException) { return; }
         Send(Move(path[0]));
         Thread.Sleep(40);
         Send(Button(down));
