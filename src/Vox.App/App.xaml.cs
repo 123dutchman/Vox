@@ -76,8 +76,6 @@ public partial class App : System.Windows.Application
         _session.ConfirmationPrompt += p => Dispatcher.BeginInvoke(() => _confirmWindow?.ShowPrompt(p));
         Vox.Automation.WindowManager.OwnWindowsClickThrough = on => Dispatcher.Invoke(() => { _overlay.SetClickThrough(on); _projectChat?.SetClickThrough(on); });
         _overlay.ShowProjectChat = () => ShowProjectChat(byUser: true);
-        _overlay.ShowProjectConversations = () => { ShowProjectChat(byUser: true); _projectChat?.ShowConversations(); };
-        _overlay.ProjectChoicesChanged = () => UpdateProjectChat();
         UpdateProjectChat();
 
         _tray = new TrayIcon(
@@ -125,38 +123,49 @@ public partial class App : System.Windows.Application
     }
 
     /// <summary>
-    /// The project chat window follows the projectmodus: shown while a project is chosen (unless the user hid it),
-    /// hidden without one. Also refreshes its project name and choices.
+    /// After a start or a change of the settings: the project chat window is there again when it was open with a project,
+    /// and gone when the chosen models have no projectmodus.
     /// </summary>
     private void UpdateProjectChat()
     {
-        if (_session is null) return;
-        if (_session.ProjectFolder is null)
-        {
-            _projectChat?.Hide();
-            return;
-        }
-        if (_settings.ProjectChatVisible) ShowProjectChat(byUser: false);
+        if (!_settings.ProjectModeAvailable) { _projectChat?.Hide(); return; }
+        if (_settings.ProjectChatVisible && (_settings.ProjectFolder.Length > 0 || _projectChat?.IsVisible == true)) ShowProjectChat(byUser: false);
         else _projectChat?.Refresh();
     }
 
     private void ShowProjectChat(bool byUser)
     {
-        if (_session is null || _session.ProjectFolder is null) return;
+        if (_session is not { } session || !_settings.ProjectModeAvailable) return;
         if (_projectChat is null)
         {
-            _projectChat = new ProjectChatWindow(_session, _settings, SaveSettings);
+            _projectChat = new ProjectChatWindow(session, _settings, SaveSettings);
+            _projectChat.ProjectChanged += () => _overlay?.UpdateProjectVisual();
             SetWindowIcon(_projectChat);
         }
-        _projectChat.Refresh();
         if (byUser && !_settings.ProjectChatVisible)
         {
+            // Going into the project starts Claude anew there: a task outside it would end without a word.
+            if (_settings.ProjectFolder.Length > 0 && session.Status is VoxStatus.Thinking or VoxStatus.Acting
+                && MessageBox.Show("Vox is nog bezig met een opdracht. Als je het chatvenster nu opent, stopt die. Toch openen?", "Vox",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             _settings.ProjectChatVisible = true;
             SaveSettings();
+            _ = OpenProjectAsync(session);
         }
+        _projectChat.Refresh();
         if (!_projectChat.IsVisible) _projectChat.Show();
-        if (_projectChat.WindowState == WindowState.Minimized) _projectChat.WindowState = WindowState.Normal;
-        if (byUser) _projectChat.Activate();
+        if (byUser)
+        {
+            if (_projectChat.WindowState == WindowState.Minimized) _projectChat.WindowState = WindowState.Normal;
+            _projectChat.Activate();
+        }
+        _overlay?.UpdateProjectVisual();
+    }
+
+    private static async Task OpenProjectAsync(VoxSession session)
+    {
+        try { await session.SetProjectOpenAsync(true); }
+        catch (Exception ex) { VoxLog.Write("Project openen mislukt: " + ex.Message); }
     }
 
     private void SaveSettings()

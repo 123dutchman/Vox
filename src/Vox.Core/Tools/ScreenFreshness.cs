@@ -63,7 +63,7 @@ internal static class ScreenFreshness
         {
             // strokes on the same canvas, name-based steps and looking: the canvas the model planned on stays the same
             case "draw_shape" or "draw_path" or "drag" or "click_element" or "set_text" or "get_ui_elements" or "look_at_screen" or "list_windows"
-                or "recall" or "remember" or "forget":
+                or "recall" or "remember" or "forget" or "list_flows" or "save_flow" or "flow_result":
                 return false;
             case "press_key":
                 // a single letter or digit picks a tool in drawing programs (b = brush); enter, escape, delete... change the screen

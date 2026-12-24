@@ -247,19 +247,7 @@
                             <StackPanel x:Name="ProjectPanel">
                                 <TextBlock Style="{StaticResource CardTitle}" Text="Werken in een project (optioneel)" />
                                 <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
-                                           Text="Kies een map, dan werkt Claude daarin als Claude Code: code lezen en aanpassen, bouwen en testen, en met de functies van Vox de app zelf bedienen om te testen. Zonder map werkt Claude zoals altijd." />
-                                <TextBlock Style="{StaticResource Label}" Text="Projectmap" />
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <ComboBox x:Name="ProjectFolderBox" Grid.Column="0" IsEditable="True" />
-                                    <Button x:Name="ProjectBrowseButton" Grid.Column="1" Content="Bladeren…" Margin="8,0,0,0" />
-                                    <Button x:Name="ProjectClearButton" Grid.Column="2" Content="Uit" Margin="8,0,0,0" />
-                                </Grid>
-                                <TextBlock x:Name="ProjectHint" Style="{StaticResource Hint}" />
+                                           Text="Open het chatvenster met de knop Chat in de balk van Vox en kies daar een map. Claude werkt daarin dan als Claude Code: code lezen en aanpassen, bouwen en testen, en met de functies van Vox de app zelf bedienen om te testen. Is het chatvenster dicht, dan werkt Claude zoals altijd, zonder toegang tot je bestanden." />
                                 <TextBlock Style="{StaticResource Label}" Text="Model bij projectwerk" />
                                 <ComboBox x:Name="ProjectModelBox" />
                                 <TextBlock Style="{StaticResource Hint}" Text="Los van het Claude-model hierboven, dat Claude buiten een project gebruikt. Valt onder je abonnement." />
@@ -280,8 +268,6 @@
                                     <ComboBoxItem Content="De hele computer" Tag="all" />
                                 </ComboBox>
                                 <TextBlock Style="{StaticResource Hint}" Text="Alleen het project: Vox klikt en typt alleen in programma's uit de projectmap of die Claude zelf startte, nooit in je browser, mail of andere apps. Hele computer: Claude mag tijdens projectwerk ook je andere programma's bedienen, zoals buiten een project." />
-                                <CheckBox x:Name="ProjectChatBox" Margin="0,14,0,0" Content="Chatvenster tonen bij projectwerk" />
-                                <TextBlock Style="{StaticResource CheckHint}" Text="Een apart, verplaatsbaar venster met het hele gesprek: wat Claude denkt, elke stap, en de gewijzigde bestanden met wat er veranderde." />
                                 <TextBlock Style="{StaticResource Label}" Text="Transparantie van het chatvenster" />
                                 <DockPanel>
                                     <TextBlock x:Name="ChatTransparencyValue" DockPanel.Dock="Right" Width="56" TextAlignment="Right" VerticalAlignment="Center" />
@@ -324,8 +310,8 @@
                                 <TextBlock Style="{StaticResource CardTitle}" Text="Veiligheid" />
                                 <CheckBox x:Name="ConfirmActionsBox" Content="Bevestiging vragen voor versturen, opslaan, verwijderen, kopen en betalen" />
                                 <TextBlock Style="{StaticResource CheckHint}" Text="Er verschijnt een popup: Enter bevestigt, Esc annuleert. Met Gemini kun je ook &quot;ja&quot; of &quot;nee&quot; zeggen. Geldt voor alle modellen, ook voor taken op de achtergrond." />
-                                <CheckBox x:Name="StopOnMouseBox" Content="Stoppen als ik de muis duidelijk beweeg terwijl Vox bezig is" />
-                                <TextBlock Style="{StaticResource CheckHint}" Text="Een klein tikje tegen de muis telt niet; een duidelijke beweging (een flink stuk in een halve seconde) stopt de taak. Luisteren blijft aan. De noodstop (sneltoets of de rode knop) werkt altijd." />
+                                <CheckBox x:Name="StopOnMouseBox" Content="Stoppen als ik de muis duidelijk beweeg terwijl Vox de computer bedient" />
+                                <TextBlock Style="{StaticResource CheckHint}" Text="Een klein tikje tegen de muis telt niet; een duidelijke beweging (een flink stuk in een halve seconde) stopt de taak. Schrijft Claude alleen code in een project, dan mag je de muis gewoon gebruiken. Luisteren blijft aan. De noodstop (sneltoets of de rode knop) werkt altijd." />
                                 <CheckBox x:Name="ShowMouseMovementBox" Margin="0,14,0,0" Content="Muiswijzer zichtbaar naar de klikplek laten bewegen" />
                                 <TextBlock Style="{StaticResource CheckHint}" Text="Zo zie je waar Vox klikt. Kost een fractie van een seconde per klik. Uit: de wijzer springt direct (iets sneller)." />
                                 <StackPanel Orientation="Horizontal" Margin="0,14,0,0">

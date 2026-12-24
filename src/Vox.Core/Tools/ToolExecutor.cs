@@ -72,6 +72,14 @@ public sealed class ToolExecutor : IDisposable
 
     public bool IsBusy => Volatile.Read(ref _busy) > 0 || !_jobs.IsEmpty;
 
+    /// <summary>A call to one of these tools runs or waits in the queue.</summary>
+    public bool IsRunning(Func<string, bool> tool)
+    {
+        foreach (var job in _jobs)
+            if (tool(job.Value.Call.Name)) return true;
+        return false;
+    }
+
     /// <summary>
     /// Called after each tool with <see cref="ToolDefinition.RefreshScreen"/> (unless the tool attached its own
     /// image): returns a fresh screenshot and/or a note, so the model sees the result of its action.

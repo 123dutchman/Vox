@@ -315,7 +315,7 @@ Gevraagd door de gebruiker na de eerste proef:
   - meldingen over toestemming, noodstop en samenvatten.
   - Bovenaan staan de gewijzigde bestanden met +/−. Klikken springt naar de wijziging, dubbelklikken toont het bestand in Verkenner.
   - Verder: model, denkniveau, bereik, de gespreksgrootte tegen 400k, noodstop, nieuw gesprek, "altijd bovenop" en een invoerveld (Enter verstuurt; tijdens het werk stuurt het bij).
-  - Positie en zichtbaarheid worden bewaard. Het venster valt buiten schermafbeeldingen en is doorklikbaar terwijl Vox klikt.
+  - Positie en zichtbaarheid worden bewaard. Alleen de schermafbeeldingen van Vox zelf laten het venster weg (§23), en het is doorklikbaar terwijl Vox klikt.
 - **Bron:** `ProjectTranscript` (Vox.Core).
   - Live gevoed met de stream-json-berichten van de CLI.
   - Na een herstart gevuld uit het eigen gespreksbestand van de CLI (`<config>/projects/<map>/<id>.jsonl`, dezelfde berichtvorm, met `toolUseResult`).
@@ -399,7 +399,7 @@ Gevraagd door de gebruiker na de eerste proef:
 
 ## 19. Auto-modus (22-12-2026)
 
-- Instelling `ProjectAutoMode` (standaard uit): onder in het chatvenster, in het projectmenu van de balk, en in de instellingen. Wisselen start de CLI bij de volgende vraag opnieuw in hetzelfde gesprek.
+- Instelling `ProjectAutoMode` (standaard uit): onder in het chatvenster en in de instellingen. Wisselen start de CLI bij de volgende vraag opnieuw in hetzelfde gesprek.
 - Aan: de CLI draait met `--permission-mode auto`. Een automatische controle van Claude Code beoordeelt opdrachten in plaats van de gebruiker. Dat is geen garantie.
 - **Vraagt altijd nog** (`ClaudeProject.AutoAskRules`, gaan vóór die controle): git push, gh pr/issue/release/repo, pakketten publiceren, docker push, scp/sftp; `rm -r`, `git reset --hard`, `git clean`, `git restore` en dergelijke; en Claude's eigen instellingenbestanden. Eén los bestand verwijderen (`rm a.txt`) en een gewone branchwissel beoordeelt de controle.
 - **Blijft geweigerd:** schrijven in `.git`, en voor Vox zelf publiceren of de draaiende Vox stoppen.
@@ -413,3 +413,45 @@ Gevraagd door de gebruiker na de eerste proef:
 - **Rustiger:** stappen en denkstappen zijn regels in plaats van blokken (`QuietExpander` in `App.xaml`). De gesprekstitel loopt niet meer onder de knoppen door.
 - **Transparantie** (`ProjectChatTransparency`, 0 tot 80%, standaard 5%): knop onder in het chatvenster, met direct resultaat, en in de instellingen bij AI-modellen. Alleen de achtergrond wordt doorzichtig. Kaarten zijn lichte of donkere sluiers en gaan dus mee; een nieuwe kaart geen dichte kleur geven. Nooit 100%: dan vallen klikken door het venster heen.
 - **Getest:** 461 unit-tests groen; vensters offscreen gerenderd en bekeken, ook bij 60%.
+
+## 21. Stappen inklappen na een antwoord (23-12-2026)
+
+- **Gedrag:** terwijl Claude werkt zijn alle stappen zichtbaar. Zegt hij iets, of stopt de beurt, dan klappen de stappen erboven in tot één regel, zoals "2 opdrachten en 3 acties uitgevoerd · 1 mislukt". Klikken toont ze weer. Bewaarde gesprekken en die uit Claude Code openen ingeklapt.
+- **Wat meegaat:** stappen, denkstappen en het antwoord op een toestemmingsvraag (`ProjectEntry.AboutStep`). Fouten, "Onderbroken", samenvattingen en de kaart met gewijzigde bestanden blijven staan. Alleen denkstappen zonder stap blijven losse regels.
+- **Waar:** telling en tekst in `ProjectSteps` (Vox.Core), het venster in `ProjectChatWindow.Steps.cs`. De inhoud van een ingeklapte groep wordt pas gemaakt bij het openen, wat lange gesprekken sneller maakt.
+- **Teruggescrold en een stap open:** dan blijft die groep open, zodat de tekst niet onder je ogen verdwijnt.
+- **Getest:** 490 unit-tests groen; 18 controles op het echte venster met een verzonnen gesprek, en de beelden bekeken.
+
+## 22. Muis alleen bij computerbesturing, en een schermtest aanbieden (23-12-2026)
+
+- **Muis:** een duidelijke muisbeweging stopt Vox alleen nog als het de computer bedient (klikken, typen, tekenen, van venster wisselen). Kijken, wachten en onthouden tellen niet mee. Gaat Claude verder met eigen werk (code, een build), dan is de muis direct weer van de gebruiker. Tussen twee schermstappen in een project let de muis nog hooguit 15 seconden op (was 30). Regels in `ScreenControl` (Vox.Core).
+- **Schermtest:** na een zichtbare wijziging vraagt Claude met knoppen of hij die via computerbesturing moet testen, en raakt het scherm tot het ja niet aan. Zonder vraag gaat het door als de gebruiker zelf om een schermtest vraagt, en bij flows. Geen aanbod als er niets zichtbaars veranderde, of als computerbesturing uit staat. Tekst in `ClaudeProject.ScreenTestGuide`.
+- **Getest:** 503 unit-tests groen; 14 controles op de echte sessie met een nepmodel; zes korte gesprekken met Sonnet 5.6 en Opus 5.6 met nagemaakte schermfuncties.
+
+## 23. Berichtknoppen, terugspoelen en schermafbeeldingen (24-12-2026)
+
+- **Knoppen onder een bericht**, zichtbaar met de muis erop: kopiëren (vraag en antwoord), en bij een eigen vraag bewerken en terugspoelen (`ProjectChatWindow.Messages.cs`). Niet bij gesprekken uit Claude Code (alleen lezen) en geen bewerken bij flows.
+- **Terugspoelen** (`ConversationRewind`): Vox geeft elke vraag een eigen `uuid` mee, die de CLI in het gespreksbestand bewaart. Vox kopieert het bestand tot vlak vóór die vraag onder een nieuw id en gaat daarin verder. Het oude gesprek blijft in de lijst met "vóór terugspoelen". Bewerken is terugspoelen en de nieuwe tekst sturen.
+- **Bestanden** gaan alleen terug als de gebruiker dat aanvinkt, met `FileUndo` (§18): alleen Edit en Write, en niet als dezelfde regels daarna zijn gewijzigd. Wat blijft staan hoort Claude bij de volgende vraag.
+- **Schermafbeeldingen:** het chatvenster staat nu op gewone schermafbeeldingen, en dus ook bij schermdelen. `CaptureShield` verbergt het alleen terwijl Vox zelf opneemt, tot 0,3 s daarna. De balk en de bevestigingspopup blijven altijd verborgen.
+- **Getest:** eigen testvenster: 0 van 50 keer op een opname van Vox, 25 van 25 keer op een gewone. Live met Haiku 5.5: bewerkte vraag kent alleen wat ervoor kwam, bestand terug, oude gesprek heel.
+
+## 24. Project kiezen in het chatvenster, gesprekken links en flows rechts (24-12-2026)
+
+- **Chatvenster is het project:** de knop in de balk opent het venster, en daar kies je de map. Dicht = Vox zit in geen project (`ProjectModeActive` vraagt `ProjectChatVisible`); de map blijft onthouden voor de volgende keer. Sluiten terwijl Claude werkt vraagt eerst en stopt hem dan; minimaliseren laat hem doorwerken (`VoxSession.SetProjectOpenAsync`).
+- **Links Gesprekken** (`ProjectConversationsPanel`): dit project, "Uit Claude Code", en de gesprekken van Vox in andere recente projecten. Een gesprek uit een ander project kiezen wisselt ook van project. **Rechts Flows.** Het venster groeit aan de kant van het paneel, zodat de chat blijft staan.
+- **Instellingen:** de mapkeuze en "Chatvenster tonen" zijn daar weg.
+- **Getest:** 512 unit-tests groen; het echte venster met een verzonnen gesprek en met Haiku 5.5, en de beelden bekeken.
+
+## 25. Berichten van Vox zelf als één regel (24-12-2026)
+
+- **Probleem:** de "[Controle door Vox]" na schermbediening stond na het opnieuw inlezen van een gesprek als vraag van de gebruiker in het chatvenster, met "Klopt." als antwoord. Ook verdween daardoor Claude's open vraag met knoppen.
+- **Nu** (`VoxMessages`, `ProjectTranscript.VoxSaid`): één grijze regel "Scherm nog een keer gecontroleerd: alles in orde", live en uit het bestand gelijk. De open vraag blijft staan. Doet Claude na de controle nog iets of zegt hij meer dan een instemming, dan is dat gewoon te zien. Een antwoord op de bevestigingspopup wordt "Bevestigd en uitgevoerd: …".
+- **Getest:** 527 unit-tests groen; het echte venster met een verzonnen gesprek bekeken.
+
+## 26. Claude maakt en test zelf een flow bij een wijziging (24-12-2026)
+
+- **Aanbod:** na een wijziging waar een gebruiker iets mee doet (knop, formulier, pagina, proces) vraagt Claude in één vraag: "Ja, maak en test de flow", "Alleen testen" of "Nu niet". Veranderde alleen het uiterlijk, dan biedt hij alleen de schermtest aan (§22). Past er al een flow, dan biedt hij aan die te doorlopen.
+- **Na het ja:** Claude bewaart een happy flow, en een unhappy flow als er iets fout kan gaan, doorloopt ze op het scherm, legt de uitslag vast en vraagt bij een fout of hij die moet oplossen. Een stap aanpassen om een fout te laten slagen mag niet.
+- **Hoe** (`FlowTools`): `list_flows`, `save_flow` en `flow_result`, alleen in een project met computerbesturing. Een flow met dezelfde naam wordt alleen vervangen met `replace`. Ze tellen niet als schermbediening. Flows die de gebruiker zelf start (§13) houdt het paneel bij, zoals voorheen.
+- **Getest:** 532 unit-tests groen. Live met een nagemaakt scherm: Sonnet 5.6 en Opus 5.6 boden de flow aan en maakten er twee. Opus doorliep beide en meldde de ingebouwde fout als mislukt. Sonnet maakte er één af: het nagemaakte scherm week af van zijn code, en dat meldde hij. Bij een kleurwijziging kwam alleen het testaanbod. Nog niet getest met een echte app op het scherm.

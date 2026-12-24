@@ -101,8 +101,6 @@ public partial class SettingsWindow : Window
         ClaudeLoginButton.Click += async (_, _) => await LoginClaudeAccountAsync();
         ClaudeRemoveAccountButton.Click += async (_, _) => await RemoveClaudeAccountAsync();
         Loaded += async (_, _) => await LoadClaudeAccountsAsync(_claudeAccount);
-        foreach (var folder in Vox.Core.Claude.ClaudeProject.Recent()) ProjectFolderBox.Items.Add(folder);
-        ProjectFolderBox.Text = settings.ProjectFolder;
         SelectByTag(ProjectEffortBox, settings.ProjectEffort);
         if (ProjectEffortBox.SelectedItem is null) SelectByTag(ProjectEffortBox, Vox.Core.Claude.ClaudeProject.DefaultEffort);
         ProjectSafeCommandsBox.IsChecked = settings.ProjectAllowSafeCommands;
@@ -112,15 +110,10 @@ public partial class SettingsWindow : Window
             ProjectModelBox.Items.Add(new ComboBoxItem { Content = settings.ProjectModel, Tag = settings.ProjectModel });
         SelectByTag(ProjectModelBox, settings.ProjectModel);
         SelectByTag(ProjectScopeBox, settings.ProjectTestOwnWindowsOnly ? "project" : "all");
-        ProjectChatBox.IsChecked = settings.ProjectChatVisible;
         ChatTransparencySlider.Maximum = VoxSettings.MaxChatTransparency;
         ChatTransparencySlider.ValueChanged += (_, e) => ChatTransparencyValue.Text = $"{(int)e.NewValue}%";
         ChatTransparencySlider.Value = settings.ProjectChatTransparency;
         ChatTransparencyValue.Text = $"{(int)ChatTransparencySlider.Value}%";
-        ProjectBrowseButton.Click += (_, _) => BrowseProject();
-        ProjectClearButton.Click += (_, _) => { ProjectFolderBox.Text = ""; UpdateProjectHint(); };
-        ProjectFolderBox.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdateProjectHint()));
-        ProjectFolderBox.SelectionChanged += (_, _) => Dispatcher.BeginInvoke(UpdateProjectHint);
         UpdateProviderHint();
         Loaded += async (_, _) => await CheckChatGptAsync();
 
@@ -169,40 +162,6 @@ public partial class SettingsWindow : Window
         ChatGptPanel.Visibility = input == "ChatGpt" || control == "ChatGpt" ? Visibility.Visible : Visibility.Collapsed;
         // The projectmodus needs Claude Code itself: Claude as input, through the subscription.
         ProjectPanel.Visibility = input == "Claude" && subscription ? Visibility.Visible : Visibility.Collapsed;
-        UpdateProjectHint();
-    }
-
-    // ================================================================== projectmodus
-
-    private string ProjectFolderText => ProjectFolderBox.Text.Trim();
-
-    private void BrowseProject()
-    {
-        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Kies de projectmap voor Claude" };
-        if (System.IO.Directory.Exists(ProjectFolderText)) dialog.InitialDirectory = ProjectFolderText;
-        if (dialog.ShowDialog(this) == true) ProjectFolderBox.Text = dialog.FolderName;
-        UpdateProjectHint();
-    }
-
-    private void UpdateProjectHint()
-    {
-        var folder = ProjectFolderText;
-        ProjectClearButton.IsEnabled = folder.Length > 0;
-        if (folder.Length == 0)
-        {
-            ProjectHint.Text = "Geen projectmap: Claude werkt zoals altijd, zonder toegang tot je bestanden.";
-            return;
-        }
-        if (Vox.Core.Claude.ClaudeProject.Problem(folder) is { } problem) { ProjectHint.Text = "✗ " + problem; return; }
-        var notes = new List<string> { $"Claude werkt in {Vox.Core.Claude.ClaudeProject.Name(folder)} en onthoudt het gesprek per project." };
-        if (!Vox.Core.Claude.ClaudeProject.IsGitRepo(folder))
-            notes.Add("Let op: dit is geen git-repository, dus wijzigingen van Claude zijn niet makkelijk terug te draaien.");
-        notes.Add(Vox.Core.Claude.ClaudeProject.HasClaudeMd(folder)
-            ? "Claude leest de CLAUDE.md van het project."
-            : "Er is geen CLAUDE.md; daarin kun je Claude uitleg over het project geven.");
-        if (Vox.Core.Claude.ClaudeProject.IsVoxItself(folder))
-            notes.Add("Dit is de map van Vox zelf: Claude bouwt dan alleen naar bin en laat de draaiende Vox met rust.");
-        ProjectHint.Text = string.Join(" ", notes);
     }
 
     // ================================================================== memory
@@ -470,22 +429,16 @@ public partial class SettingsWindow : Window
         s.ClaudeAccess = TagOf(ClaudeAccessBox) == "ApiKey" ? ClaudeAccess.ApiKey : ClaudeAccess.Subscription;
         s.EnableMemory = MemoryBox.IsChecked == true;
         s.ClaudeAccount = ClaudeAccountBox.SelectedItem is ComboBoxItem { Tag: string account } ? account : _claudeAccount;
-        var projectFolder = ProjectFolderText;
-        var projectProblem = projectFolder.Length > 0 ? Vox.Core.Claude.ClaudeProject.Problem(projectFolder) : null;
-        s.ProjectFolder = projectFolder.Length > 0 && projectProblem is null ? Vox.Core.Claude.ClaudeProject.Normalize(projectFolder) : projectFolder;
         if (TagOf(ProjectEffortBox) is { Length: > 0 } effort) s.ProjectEffort = effort;
         s.ProjectAllowSafeCommands = ProjectSafeCommandsBox.IsChecked == true;
         s.ProjectAutoMode = ProjectAutoBox.IsChecked == true;
         s.ProjectTestOwnWindowsOnly = TagOf(ProjectScopeBox) != "all";
         if (TagOf(ProjectModelBox) is { Length: > 0 } projectModel) s.ProjectModel = projectModel;
-        s.ProjectChatVisible = ProjectChatBox.IsChecked == true;
         s.ProjectChatTransparency = (int)ChatTransparencySlider.Value;
 
         if (string.IsNullOrWhiteSpace(key) && s.NeedsGeminiKey) error = "Vul een Gemini API-key in (of kies ChatGPT of Claude voor zowel invoer als besturing).";
         else if (s.UsesClaude && s.ClaudeAccess == ClaudeAccess.ApiKey && string.IsNullOrWhiteSpace(ClaudeKeyBox.Password) && !_hasClaudeKey && !VoxSettings.ClaudeKeyFromEnvironment)
             error = "Vul een Claude API-sleutel in. Je maakt er een aan op platform.claude.com (API keys).";
-        else if (projectProblem is not null && s.InputProvider == AiProvider.Claude && s.ClaudeAccess == ClaudeAccess.Subscription)
-            error = "Projectmap: " + projectProblem;
         else if (s.Model.Length == 0) error = "Vul een modelnaam in.";
         else
         {
@@ -506,8 +459,6 @@ public partial class SettingsWindow : Window
             VoxSettings.SaveApiKey(ApiKeyBox.Password);
         if (!string.IsNullOrWhiteSpace(ClaudeKeyBox.Password))
             VoxSettings.SaveClaudeKey(ClaudeKeyBox.Password);
-        if (s.ProjectFolder.Length > 0 && Vox.Core.Claude.ClaudeProject.Problem(s.ProjectFolder) is null)
-            Vox.Core.Claude.ClaudeProject.Touch(s.ProjectFolder);
         if (Autostart.Set(AutostartBox.IsChecked == true) is { } autostartError)
             MessageBox.Show(this, autostartError, "Vox", MessageBoxButton.OK, MessageBoxImage.Warning);
         Result = s;

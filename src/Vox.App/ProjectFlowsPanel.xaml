@@ -36,7 +36,7 @@
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <Button x:Name="AddButton" Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="Nieuwe flow" />
-                <Button x:Name="CollapseButton" Style="{StaticResource IconButton}" Content="&#xE76B;" ToolTip="Flows inklappen" />
+                <Button x:Name="CollapseButton" Style="{StaticResource IconButton}" Content="&#xE76C;" ToolTip="Flows inklappen" />
             </StackPanel>
         </Grid>
 

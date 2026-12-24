@@ -13,8 +13,9 @@ namespace Vox.Core.Claude;
 /// <param name="ResumeId">The conversation to continue; null starts a new one.</param>
 /// <param name="WholeComputer">Claude may operate every app with Vox's functions, not only the programs of the project.</param>
 /// <param name="Auto">Auto mode: ordinary commands go without a question, judged by Claude Code's own check (<see cref="ClaudeProject.AutoAskRules"/> still ask).</param>
+/// <param name="Screen">Vox may operate the computer (setting); otherwise Claude does not offer to test on the screen.</param>
 /// <param name="Fork">Continue in a copy with a new id (a conversation taken over from the user's own Claude Code).</param>
-public sealed record ClaudeProjectOptions(string Folder, string Effort, bool AllowSafeCommands, string? ResumeId = null, bool WholeComputer = false, bool Fork = false, bool Auto = false);
+public sealed record ClaudeProjectOptions(string Folder, string Effort, bool AllowSafeCommands, string? ResumeId = null, bool WholeComputer = false, bool Fork = false, bool Auto = false, bool Screen = true);
 
 /// <summary>A project folder: checks, and the conversations Vox keeps per folder and Claude account.</summary>
 public static class ClaudeProject
@@ -178,10 +179,34 @@ public static class ClaudeProject
     public static string TestVoxDataDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vox", "test-vox");
 
+    private const string FlowExample = """{"recap":"Klanten kun je nu verwijderen en de tests slagen.","question":"Zal ik een testflow 'Klant verwijderen' maken en die meteen doorlopen via computerbesturing?","choices":["Ja, maak en test de flow","Alleen testen","Nu niet"]}""";
+
+    private const string ScreenTestExample = """{"recap":"De knop Exporteren staat in de werkbalk en de tests slagen.","question":"Zal ik de nieuwe knop testen via computerbesturing?","choices":["Ja, test het","Nu niet"]}""";
+
+    /// <summary>Testing on the screen takes over the user's mouse: Claude offers it after a visible change, and starts after a yes.</summary>
+    private const string ScreenTestGuide = $"""
+        - Testen op het scherm doe je pas na een ja van de gebruiker, want die werkt intussen zelf met de muis en het toetsenbord. Heb je iets veranderd dat in de voorkant te zien of te bedienen is (een scherm, pagina, knop, formulier, opmaak, of wat er na een klik gebeurt), rond de wijziging dan eerst af, met de gewone bouw en tests, en vraag daarna in het blok hieronder of je het via computerbesturing moet testen. Noem in de vraag wat je test.
+          - Kan een gebruiker er iets mee dóén dat later opnieuw getest moet worden (een knop die iets uitvoert, een formulier, een pagina, inloggen, een proces), bied dan aan om er een testflow voor te maken en die meteen te doorlopen. Kijk vóór die vraag met list_flows welke flows er al zijn; past er al een, bied dan aan die te doorlopen (en bij te werken als de stappen niet meer kloppen) in plaats van een nieuwe te maken. Bijvoorbeeld:
+            {FlowExample}
+          - Veranderde alleen het uiterlijk (kleur, tekst, ruimte), bied dan geen flow aan, maar alleen de test. Bijvoorbeeld:
+            {ScreenTestExample}
+          - Open, klik en typ vóór dat ja niets op het scherm, ook niet om even te kijken.
+          - Vraag het niet, maar doe het meteen, als de gebruiker zelf al vraagt om iets op het scherm te doen of te testen, en bij het doorlopen of maken van een flow.
+          - Bied geen test aan als er niets zichtbaars veranderde (alleen code achter de schermen, documentatie, uitleg), en niet nog eens voor dezelfde wijziging na een nee. Een nee geldt alleen voor die ene wijziging: verander je daarna weer iets zichtbaars, ook iets kleins aan hetzelfde onderdeel, vraag het dan opnieuw.
+          - Herstel je na zo'n test een fout, dan mag je hetzelfde zonder nieuwe vraag opnieuw testen.
+          - Heb je een andere vraag waar de gebruiker eerst op moet antwoorden, stel dan die.
+        - Na een ja op een flow, of als de gebruiker zelf om een flow bij je wijziging vraagt, doe je alles zelf, zonder nog iets te vragen:
+          1. Bewaar de flow met save_flow: een happy flow, en daarnaast een unhappy flow als er iets fout kan gaan dat de app moet opvangen (verplicht veld leeg, iets wat niet mag). Baseer de stappen op wat je net bouwde.
+          2. Doorloop de stappen in volgorde op het scherm, zoals een gebruiker, en beoordeel elke controle op wat je echt ziet. Heet of werkt iets op het scherm anders dan in de stap terwijl de app het goed doet, verbeter de stap dan met save_flow en replace. Pas een stap of controle nooit aan om een fout in de app te laten slagen.
+          3. Leg per flow de uitslag vast met flow_result, ook als hij mislukte. Kon je hem niet afmaken, leg dan geen uitslag vast en zeg waarom.
+          4. Vertel kort per flow of hij slaagde en wat er misging. Vond je een fout, vraag dan in het blok hieronder of je die moet oplossen.
+        - Zo test je op het scherm: bouw de app, start hem op de achtergrond, wacht tot het venster er is (list_windows), bedien het met de functies van Vox en controleer het resultaat met het schermbeeld. Sluit de app daarna weer.
+        """;
+
     private const string NextStepExample = """{"recap":"Wat nu waar is, in één of twee korte zinnen.","question":"Zal ik de fout in de export oplossen?","choices":["Ja, los op","Nu niet"]}""";
 
     /// <summary>The extra instructions for Claude in a project, after Vox's own.</summary>
-    public static string Guide(string folder, bool wholeComputer = false, bool auto = false)
+    public static string Guide(string folder, bool wholeComputer = false, bool auto = false, bool screen = true)
     {
         var guide = $"""
             ## Werken in een project
@@ -189,14 +214,14 @@ public static class ClaudeProject
             - Lees eerst CLAUDE.md als die er is, en houd je aan wat daar staat.
             - Je Bash-tool is Git Bash op Windows: POSIX-syntax, paden met /.
             - Bouwen, testen en starten mag je zonder te vragen als de gebruiker dat heeft toegestaan. Wordt een opdracht of bestandswijziging geweigerd, probeer het dan niet langs een andere weg: zeg kort wat je wilde doen en waarom, zodat de gebruiker kan beslissen.
-            - Testen met het scherm: bouw de app, start hem op de achtergrond, wacht tot het venster er is (list_windows), bedien het met de functies van Vox en controleer het resultaat met het schermbeeld. Sluit de app daarna weer.
-            - {(wholeComputer ? "De gebruiker staat toe dat je in deze modus de hele computer bedient met de functies van Vox (bijv. de browser om iets op te zoeken of te testen). Blijf wel bij wat de gebruiker vraagt, en raak andere programma's alleen aan als dat voor de opdracht nodig is." : "Bedien alleen vensters van de app die je zelf startte, niet de andere programma's van de gebruiker; Vox weigert dat ook (open_url en open_app werken in deze modus niet).")}
+            {(screen ? ScreenTestGuide : "- Je kunt het scherm nu niet bedienen (dat staat uit in Vox): test met opdrachten en bied geen test op het scherm of testflow aan.")}
+            - {(wholeComputer ? "De gebruiker staat toe dat je in deze modus de hele computer bedient met de functies van Vox (bijv. de browser om iets op te zoeken of te testen). Blijf wel bij wat de gebruiker vraagt, en raak andere programma's alleen aan als dat voor de opdracht nodig is." : "Bedien alleen vensters van de app die je zelf startte, niet de andere programma's van de gebruiker; Vox weigert dat ook (open_url en open_app werken in deze modus niet). Draait de voorkant in de browser van de gebruiker, zeg er bij het aanbieden van een test dan bij dat die daarvoor bovenin het chatvenster 'Hele computer' kiest.")}
             - Je antwoord staat in een chatvenster dat markdown toont. In een project mag je dus wel opmaak gebruiken waar die helpt: korte alinea's, een lijst, **vet**, `code`, een tabel, een codeblok, en links naar bestanden als [App.cs](src/App.cs). Begin het slotantwoord met één of twee gewone zinnen: wat je veranderde en of de test slaagde; dat begin kan worden voorgelezen. Som gewijzigde bestanden niet op: Vox toont ze zelf onder je antwoord.
             - Eindig je je antwoord met een vraag aan de gebruiker (een keuze, een ontbrekend gegeven, of toestemming voor een logische vervolgstap), dan hoort die vraag altijd in dit blok, als allerlaatste, en niet ook nog in de tekst erboven. Vox maakt er knoppen van; een vraag in gewone tekst krijgt geen knoppen:
               ```vox-next
               {NextStepExample}
               ```
-              Eén vraag, met één tot drie antwoorden van een paar woorden, je aanbeveling eerst. Een klik stuurt die woorden als antwoord van de gebruiker; typen kan ook altijd. Bij een open vraag geef je de waarschijnlijkste antwoorden. Heb je niets te vragen, laat het blok dan weg en verzin geen vraag. Bij het doorlopen of maken van een flow gebruik je het nooit.
+              Eén vraag, met één tot drie antwoorden van een paar woorden, je aanbeveling eerst. Een klik stuurt die woorden als antwoord van de gebruiker; typen kan ook altijd. Bij een open vraag geef je de waarschijnlijkste antwoorden. Heb je niets te vragen, laat het blok dan weg en verzin geen vraag. Bij een flow die de gebruiker vanuit Vox startte (het bericht begint dan met "Testflow" of "Flowstappen uitzoeken") gebruik je het nooit, en ook save_flow en flow_result niet: die flow houdt Vox zelf bij.
             """;
         if (auto)
             guide += """
@@ -306,6 +331,43 @@ public static class ClaudeProject
             if (Entry(store, Key(folder, account), id) is not { } entry) return;
             entry["title"] = title;
             entry["fork"] = true;
+            Save(store);
+        }
+    }
+
+    public const string RewoundMark = " (vóór terugspoelen)";
+
+    /// <summary>
+    /// The user went back in a conversation: the folder continues with the shortened copy (null: with a new conversation)
+    /// and the whole one stays in the list, marked so the two can be told apart.
+    /// </summary>
+    internal static void SaveRewound(string folder, string? account, string whole, string? copy, string? configDir = null)
+    {
+        var first = ConversationFile(whole, account, configDir) is { } file ? TitleOf(file) : null;
+        lock (Sync)
+        {
+            var store = Load();
+            var key = Key(folder, account);
+            var sessions = store["sessions"] as JsonObject ?? new JsonObject();
+            store["sessions"] = sessions;
+            var all = store["conversations"] as JsonObject ?? new JsonObject();
+            store["conversations"] = all;
+            var list = all[key] as JsonArray ?? new JsonArray();
+            all[key] = list;
+            var old = list.OfType<JsonObject>().FirstOrDefault(c => (string?)c["id"] == whole);
+            if (old is null) list.Add(old = new JsonObject { ["id"] = whole, ["created"] = DateTime.UtcNow.ToString("O") });
+            var title = (string?)old["title"] is { Length: > 0 } known ? known : first;
+            if (title is not null && title.EndsWith(RewoundMark, StringComparison.Ordinal)) title = title[..^RewoundMark.Length];
+            if (title is not null) old["title"] = title + RewoundMark;
+            if (copy is null) sessions.Remove(key);
+            else
+            {
+                var entry = new JsonObject { ["id"] = copy, ["created"] = DateTime.UtcNow.ToString("O") };
+                if (title is not null) entry["title"] = title;
+                if (old["fork"] is not null) entry["fork"] = true; // taken over from Claude Code and not started yet
+                list.Add(entry);
+                sessions[key] = copy;
+            }
             Save(store);
         }
     }
@@ -428,7 +490,7 @@ public static class ClaudeProject
                 var content = ev["message"]?["content"];
                 var text = content is JsonValue v && v.TryGetValue<string>(out var s) ? s
                     : string.Concat((content as JsonArray ?? []).OfType<JsonObject>().Where(b => (string?)b["type"] == "text").Select(b => (string?)b["text"] ?? ""));
-                if (ProjectTranscript.UserText(text) is not { } said) continue;
+                if (ProjectTranscript.UserText(text) is not { } said || VoxMessages.IsOurs(said)) continue;
                 var title = ProjectFlows.ShortForm(said) ?? string.Join(' ', said.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
                 return title.Length > 70 ? title[..70].TrimEnd() + "…" : title;
             }

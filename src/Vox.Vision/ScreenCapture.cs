@@ -95,7 +95,8 @@ public static class Monitors
 
 /// <summary>
 /// Captures a monitor and scales it down in one GDI StretchBlt (HALFTONE) into a reusable DIB,
-/// then encodes JPEG. Windows marked WDA_EXCLUDEFROMCAPTURE (the Vox overlay) are left out by Windows.
+/// then encodes JPEG. Windows marked WDA_EXCLUDEFROMCAPTURE (the Vox overlay) are left out by Windows,
+/// those of <see cref="CaptureShield"/> (the project chat) only while Vox captures.
 /// Not thread-safe: use from one thread at a time.
 /// </summary>
 public sealed unsafe class ScreenCapturer : IDisposable
@@ -124,6 +125,7 @@ public sealed unsafe class ScreenCapturer : IDisposable
         var size = TargetSize(area.Size, maxLongSide);
         EnsureBuffer(size.Width, size.Height);
         var oldCtx = NativeVision.SetThreadDpiAwarenessContext(NativeVision.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        CaptureShield.Begin(area);
         IntPtr screenDc = NativeVision.GetDC(IntPtr.Zero);
         try
         {
@@ -142,6 +144,7 @@ public sealed unsafe class ScreenCapturer : IDisposable
         finally
         {
             NativeVision.ReleaseDC(IntPtr.Zero, screenDc);
+            CaptureShield.End();
             if (oldCtx != IntPtr.Zero) NativeVision.SetThreadDpiAwarenessContext(oldCtx);
         }
     }

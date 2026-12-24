@@ -34,6 +34,9 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#FFFFFF" />
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -45,14 +48,19 @@
     <Border x:Name="Shell" CornerRadius="10" Background="#F2191A20" BorderBrush="#40FFFFFF" BorderThickness="1">
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="FlowsColumn" Width="0" />
+                <ColumnDefinition x:Name="ConversationsColumn" Width="0" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="FlowsColumn" Width="0" />
             </Grid.ColumnDefinitions>
-            <!-- Flows: unfolds to the left of the chat. -->
-            <Border x:Name="FlowsBorder" Grid.Column="0" BorderBrush="#30FFFFFF" BorderThickness="0,0,1,0" Visibility="Collapsed">
+            <!-- All conversations: unfolds to the left of the chat. -->
+            <Border x:Name="ConversationsBorder" Grid.Column="0" BorderBrush="#30FFFFFF" BorderThickness="0,0,1,0" Visibility="Collapsed">
+                <local:ProjectConversationsPanel x:Name="ConversationsPanel" />
+            </Border>
+            <!-- Flows: unfolds to the right of the chat. -->
+            <Border x:Name="FlowsBorder" Grid.Column="2" BorderBrush="#30FFFFFF" BorderThickness="1,0,0,0" Visibility="Collapsed">
                 <local:ProjectFlowsPanel x:Name="FlowsPanel" />
             </Border>
-        <Grid Grid.Column="1">
+        <Grid x:Name="ChatArea" Grid.Column="1">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -64,29 +72,41 @@
             </Grid.RowDefinitions>
 
             <!-- Title bar: drag to move. -->
-            <Grid x:Name="TitleBar" Grid.Row="0" Margin="18,12,10,0" Background="Transparent">
+            <Grid x:Name="TitleBar" Grid.Row="0" Margin="14,12,10,0" Background="Transparent">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <DockPanel VerticalAlignment="Center" Margin="0,0,10,0">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="16" Margin="0,1,8,0" Foreground="#9FB4FF" VerticalAlignment="Center" />
-                    <TextBlock x:Name="ProjectName" FontSize="16" FontWeight="SemiBold" Text="Project" MaxWidth="190" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <Button x:Name="ConversationsButton" Style="{StaticResource ChatButton}" Margin="0,0,10,0" VerticalAlignment="Center" ToolTip="Al je gesprekken, ook die uit Claude Code">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE81C;" FontSize="12" Margin="0,1,0,0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="ConversationsLabel" Text="Gesprekken" Margin="6,0,0,0" />
+                    </StackPanel>
+                </Button>
+                <DockPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <Button x:Name="ProjectButton" Style="{StaticResource ChatButton}" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="14" Margin="0,1,7,0" Foreground="#9FB4FF" VerticalAlignment="Center" />
+                            <TextBlock x:Name="ProjectName" FontSize="14.5" FontWeight="SemiBold" Text="Project" MaxWidth="170" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="7,2,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                     <TextBlock x:Name="BusyText" DockPanel.Dock="Right" Margin="12,2,0,0" FontSize="13" Foreground="#F5C451" VerticalAlignment="Center" Visibility="Collapsed" />
                     <TextBlock x:Name="ConversationTitle" Margin="10,2,0,0" FontSize="13" Foreground="{StaticResource SubtleText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 </DockPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal">
-                    <Button x:Name="FlowsButton" Style="{StaticResource ChatButton}" Margin="0,0,6,0" Padding="0" VerticalAlignment="Center" ToolTip="Flows: happy en unhappy flows die Claude in je app doorloopt">
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button x:Name="FlowsButton" Style="{StaticResource ChatButton}" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip="Flows: happy en unhappy flows die Claude in je app doorloopt">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE9D5;" FontSize="11" Margin="0,1,6,0" VerticalAlignment="Center" />
-                            <TextBlock Text="Flows" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE9D5;" FontSize="11" Margin="0,1,0,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="FlowsLabel" Text="Flows" Margin="6,0,0,0" />
                         </StackPanel>
                     </Button>
                     <Button x:Name="StopButton" Style="{StaticResource IconButton}" Content="&#xE71A;" ToolTip="Noodstop: Claude onderbreken" Foreground="#FF8A8A" />
-                    <Button x:Name="HistoryButton" Style="{StaticResource IconButton}" Content="&#xE81C;" ToolTip="Gesprekken in dit project, ook die uit Claude Code" />
                     <Button x:Name="NewButton" Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="Nieuw gesprek in dit project (het huidige blijft bewaard)" />
                     <Button x:Name="PinButton" Style="{StaticResource IconButton}" Content="&#xE718;" ToolTip="Altijd bovenop" />
-                    <Button x:Name="CloseButton" Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="Verbergen (terug via het projectmenu)" />
+                    <Button x:Name="MinimizeButton" Style="{StaticResource IconButton}" Content="&#xE921;" FontSize="11" ToolTip="Naar de taakbalk; Claude werkt door in het project" />
+                    <Button x:Name="CloseButton" Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="Sluiten: Vox gaat uit het project (het gesprek blijft bewaard)" />
                 </StackPanel>
             </Grid>
 
@@ -132,11 +152,12 @@
             <ScrollViewer x:Name="Scroll" Grid.Row="3" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel x:Name="EntriesPanel" Margin="18,4,18,14" />
             </ScrollViewer>
-            <TextBlock x:Name="EmptyText" Grid.Row="3" Margin="24" TextWrapping="Wrap" Foreground="{StaticResource SubtleText}" VerticalAlignment="Top"
-                       Text="Nog geen gesprek in dit project. Typ hieronder of in de balk van Vox wat Claude moet doen." />
+            <TextBlock x:Name="EmptyText" Grid.Row="3" Margin="24" TextWrapping="Wrap" Foreground="{StaticResource SubtleText}" VerticalAlignment="Top" />
 
-            <!-- All conversations of the project, over the chat. -->
-            <local:ProjectConversationsPanel x:Name="ConversationsPanel" Grid.Row="2" Grid.RowSpan="2" Margin="1,8,1,0" Visibility="Collapsed" />
+            <!-- No project yet: choose one. -->
+            <ScrollViewer x:Name="ChooseView" Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                <StackPanel x:Name="ChoosePanel" Margin="24,20,24,20" />
+            </ScrollViewer>
 
             <!-- Reading a conversation of the user's own Claude Code. -->
             <Border x:Name="ViewBanner" Grid.Row="4" Margin="12,6,12,0" Padding="12,9" CornerRadius="8" Background="#267FA2FF" Visibility="Collapsed">

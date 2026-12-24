@@ -8,8 +8,8 @@ using Vox.Core.Claude;
 namespace Vox.App;
 
 /// <summary>
-/// The list of conversations over the project chat: those of Vox, and those of the user's own Claude Code (to read, and
-/// to continue in a copy), with a search box.
+/// All conversations, beside the project chat: those of Vox in this project and in the other ones, and those of the user's
+/// own Claude Code (to read, and to continue in a copy), with a search box.
 /// </summary>
 public partial class ProjectConversationsPanel : UserControl
 {
@@ -18,7 +18,10 @@ public partial class ProjectConversationsPanel : UserControl
     private static readonly Brush RowHover = new SolidColorBrush(Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF));
     private static readonly Brush CurrentBorder = new SolidColorBrush(Color.FromRgb(0x7F, 0xA2, 0xFF));
 
-    private VoxSession? _session;
+    private const int FirstShown = 8, FirstShownOther = 3;
+    private readonly HashSet<string> _all = []; // headings the user asked to see everything of
+    private string? _folder;
+    private IReadOnlyList<(string Folder, IReadOnlyList<ProjectConversation> Conversations)> _others = [];
     private IReadOnlyList<ProjectConversation> _own = [];
     private IReadOnlyList<AppConversation>? _app; // null: still loading
     private int _load;
@@ -37,50 +40,70 @@ public partial class ProjectConversationsPanel : UserControl
     public event Action<ProjectConversation>? OwnChosen;
     public event Action<ProjectConversation>? OwnRemoved;
     public event Action<AppConversation>? AppChosen;
+    /// <summary>A conversation of Vox in another project (its folder).</summary>
+    public event Action<string, ProjectConversation>? OtherChosen;
+
+    public void FocusSearch() => SearchBox.Focus();
 
     /// <summary>Reads the lists again (in the background: there can be more than a hundred files).</summary>
-    public async Task LoadAsync(VoxSession session, bool keepSearch = false)
+    public async Task LoadAsync(VoxSession session)
     {
-        _session = session;
         int load = ++_load;
-        if (!keepSearch) SearchBox.Text = "";
-        _app = null;
-        _own = [];
+        var folder = session.ProjectFolder;
+        if (_app is null || !string.Equals(folder, _folder, StringComparison.OrdinalIgnoreCase))
+        {
+            (_folder, _app, _own, _others) = (folder, null, [], []);
+            _all.Clear();
+            Render();
+        }
+        var (own, others, app) = await Task.Run(() => (session.ProjectConversations(), session.OtherProjectConversations(), session.AppConversations()));
+        if (load != _load) return; // read again meanwhile
+        (_own, _others, _app) = (own, others, app);
         Render();
-        var (own, app) = await Task.Run(() => (session.ProjectConversations(), session.AppConversations()));
-        if (load != _load) return; // opened again meanwhile
-        (_own, _app) = (own, app);
-        Render();
-        SearchBox.Focus();
     }
 
     private void Render()
     {
         SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        NewConversationButton.IsEnabled = _folder is not null;
         ListPanel.Children.Clear();
         if (_app is null) { ListPanel.Children.Add(Hint("Gesprekken laden…")); return; }
         var words = SearchBox.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         bool Match(string title) => words.All(w => title.Contains(w, StringComparison.CurrentCultureIgnoreCase));
 
-        var own = _own.Where(c => Match(c.Title)).ToList();
-        Header("In Vox", own.Count, _own.Count);
-        if (own.Count == 0) ListPanel.Children.Add(Hint(_own.Count == 0 ? "Nog geen gesprekken in Vox." : "Niets gevonden."));
-        foreach (var c in own)
-            ListPanel.Children.Add(Row(c.Title, ProjectConversationMenu.When(c.LastUsedUtc) + (c.Current ? " · nu open" : ""), c.Current,
-                () => OwnChosen?.Invoke(c), () => OwnRemoved?.Invoke(c)));
-
-        var app = _app.Where(c => Match(c.Title)).ToList();
-        Header("Uit Claude Code", app.Count, _app.Count);
-        if (app.Count == 0) ListPanel.Children.Add(Hint(_app.Count == 0 ? "Geen gesprekken van Claude Code in deze map op deze pc." : "Niets gevonden."));
-        foreach (var c in app)
-            ListPanel.Children.Add(Row(c.Title, ProjectConversationMenu.When(c.LastUsedUtc) + " · " + Size(c.Bytes), false, () => AppChosen?.Invoke(c), null));
+        if (_folder is not null)
+        {
+            Section(ClaudeProject.Name(_folder), _own, c => Match(c.Title), FirstShown, "Nog geen gesprekken in dit project.",
+                c => Row(c.Title, When.Short(c.LastUsedUtc) + (c.Current ? " · nu open" : ""), c.Current, () => OwnChosen?.Invoke(c), () => OwnRemoved?.Invoke(c)));
+            Section("Uit Claude Code", _app, c => Match(c.Title), FirstShown, "Geen gesprekken van Claude Code in deze map op deze pc.",
+                c => Row(c.Title, When.Short(c.LastUsedUtc) + " · " + Size(c.Bytes), false, () => AppChosen?.Invoke(c), null));
+        }
+        foreach (var (folder, conversations) in _others)
+            if (words.Length == 0 || conversations.Any(c => Match(c.Title)))
+                Section(ClaudeProject.Name(folder), conversations, c => Match(c.Title), FirstShownOther, "",
+                    c => Row(c.Title, When.Short(c.LastUsedUtc), false, () => OtherChosen?.Invoke(folder, c), null), key: folder);
+        if (ListPanel.Children.Count == 0) ListPanel.Children.Add(Hint(words.Length > 0 ? "Niets gevonden." : "Nog geen gesprekken in Vox."));
     }
 
-    private void Header(string text, int shown, int total) => ListPanel.Children.Add(new TextBlock
+    /// <summary>A heading with its conversations: the first few, and the rest after a click. Searching shows all that is found.</summary>
+    private void Section<T>(string title, IReadOnlyList<T> items, Func<T, bool> match, int first, string none, Func<T, Border> row, string? key = null)
     {
-        Text = $"{text} ({(shown == total ? total.ToString() : $"{shown} van {total}")})",
-        FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Subtle, Margin = new Thickness(2, 10, 0, 4),
-    });
+        key ??= title;
+        var found = items.Where(match).ToList();
+        ListPanel.Children.Add(new TextBlock
+        {
+            Text = $"{title} ({(found.Count == items.Count ? items.Count.ToString() : $"{found.Count} van {items.Count}")})", ToolTip = key,
+            FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Subtle, Margin = new Thickness(2, 12, 0, 5), TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        if (found.Count == 0) { ListPanel.Children.Add(Hint(items.Count == 0 ? none : "Niets gevonden.")); return; }
+        // One more row is shorter than a button that shows it.
+        bool all = SearchBox.Text.Trim().Length > 0 || _all.Contains(key) || found.Count <= first + 1;
+        foreach (var c in all ? found : found.Take(first)) ListPanel.Children.Add(row(c));
+        if (all) return;
+        var more = new Button { Style = (Style)FindResource("ChatButton"), Content = $"Toon {found.Count - first} meer", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 2) };
+        more.Click += (_, _) => { _all.Add(key); Render(); };
+        ListPanel.Children.Add(more);
+    }
 
     private static TextBlock Hint(string text) => new() { Text = text, Foreground = Subtle, FontSize = 13.5, Margin = new Thickness(2, 2, 0, 4), TextWrapping = TextWrapping.Wrap };
 
@@ -88,12 +111,14 @@ public partial class ProjectConversationsPanel : UserControl
 
     private Border Row(string title, string sub, bool current, Action open, Action? remove)
     {
+        if (title.EndsWith(ClaudeProject.RewoundMark, StringComparison.Ordinal)) // at the end of a long title it would not be seen
+            (title, sub) = (title[..^ClaudeProject.RewoundMark.Length], sub + " · vóór terugspoelen");
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis });
-        text.Children.Add(new TextBlock { Text = sub, FontSize = 12.5, Foreground = Subtle });
+        text.Children.Add(new TextBlock { Text = sub, FontSize = 12.5, Foreground = Subtle, TextTrimming = TextTrimming.CharacterEllipsis });
         grid.Children.Add(text);
         if (remove is not null)
         {

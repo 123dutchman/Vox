@@ -64,6 +64,13 @@ public partial class ProjectFlowsPanel : UserControl
         });
         // (Another conversation was loaded: a running flow or generation keeps going; its entries are found by time.)
         session.ProjectTranscript.Reset += () => Dispatcher.BeginInvoke(() => { UpdateGenerate(); RenderList(); });
+        // Claude saved a flow himself, or its outcome. (An open editor works on a copy and stays.)
+        ProjectFlows.Changed += folder => Dispatcher.BeginInvoke(() =>
+        {
+            if (_folder is null || !string.Equals(folder, _folder, StringComparison.OrdinalIgnoreCase)) return;
+            _flows = ProjectFlows.Load(_folder);
+            RenderList();
+        });
         Reload();
     }
 
@@ -85,7 +92,7 @@ public partial class ProjectFlowsPanel : UserControl
 
     private void UpdateHint()
     {
-        var stop = _settings?.StopOnMouseMove == true ? "Beweeg de muis om een flow te stoppen." : "Stoppen kan met de noodstop.";
+        var stop = _settings?.StopOnMouseMove == true ? "Beweeg de muis terwijl Claude klikt of typt om een flow te stoppen." : "Stoppen kan met de noodstop.";
         ScopeHint.Text = _settings?.ProjectTestOwnWindowsOnly == true
             ? stop + " Claude bedient nu alleen het project: draait je app in een browser, kies dan bovenin \"Hele computer\"."
             : stop;
@@ -120,7 +127,7 @@ public partial class ProjectFlowsPanel : UserControl
         bool running = flow.Id == _running;
         bool generating = flow.Id == _generating;
         bool noSteps = flow.Steps.Count == 0;
-        var play = IconButton(running ? "\uE71A" : "\uE768", running ? "Claude doorloopt deze flow; beweeg de muis of druk op stop om te onderbreken" : "Flow starten");
+        var play = IconButton(running ? "\uE71A" : "\uE768", running ? "Claude doorloopt deze flow; druk op stop om te onderbreken" : "Flow starten");
         play.Foreground = running ? new SolidColorBrush(Color.FromRgb(0xFF, 0x8A, 0x8A)) : HappyBrush;
         play.IsEnabled = running || (!busy && !noSteps && !generating);
         if (!play.IsEnabled)
@@ -289,7 +296,7 @@ public partial class ProjectFlowsPanel : UserControl
         _generateStartUtc = DateTime.UtcNow;
         _generateSawBusy = false;
         ShowList();
-        ShowListStatus($"Claude zoekt de stappen uit voor “{flow.Name}”. " + (_settings.StopOnMouseMove ? "Beweeg de muis om te stoppen. " : "")
+        ShowListStatus($"Claude zoekt de stappen uit voor “{flow.Name}”. " + (_settings.StopOnMouseMove ? "Beweeg de muis terwijl Claude klikt of typt om te stoppen. " : "")
                        + "De voortgang zie je in het gesprek hiernaast; de stappen komen daarna vanzelf in de flow.", error: false);
         UpdateGenerate();
         VoxLog.Write($"Flowstappen uitzoeken: {flow.Name}: {instruction}");

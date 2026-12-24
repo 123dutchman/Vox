@@ -1,4 +1,7 @@
+using Vox.Core;
 using Vox.Core.Claude;
+using Vox.Core.Tools;
+using Vox.Shared;
 using Xunit;
 
 namespace Vox.Tests;
@@ -148,6 +151,109 @@ public sealed class ProjectFlowsTests : IDisposable
         Assert.Null(ProjectFlows.ParseGenerated("Ik kon de app niet starten."));
         Assert.Null(ProjectFlows.ParseGenerated("```vox-flow\n{\"steps\":[]}\n```"));
         Assert.Null(ProjectFlows.ParseGenerated("```vox-flow\n{kapot\n```"));
+    }
+
+    // ------------------------------------------------------------------ flows Claude keeps himself (§26)
+
+    private static System.Text.Json.Nodes.JsonObject A(string json) => System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+
+    private const string NewFlow = """{"name":" Klant  verwijderen ","kind":"happy","goal":"De klant is weg","steps":[{"action":"Klik bij Jansen op 'Verwijderen'","check":"Jansen staat niet meer in de lijst"},{"action":" "}]}""";
+
+    [Fact]
+    public void Claude_saves_a_flow_and_its_outcome()
+    {
+        var folder = Path.Combine(_dir, "app");
+        ProjectFlows.Save(folder, [Sample()]);
+        var changed = new List<string>();
+        void OnChanged(string f) => changed.Add(f);
+        var notes = new List<string>();
+        var tools = new FlowTools(() => folder);
+        tools.Note += notes.Add;
+        ProjectFlows.Changed += OnChanged;
+        try
+        {
+            Assert.True(tools.SaveFlow(A(NewFlow)).Ok);
+            var flow = ProjectFlows.Load(folder).Single(f => f.Name == "Klant verwijderen");
+            Assert.Equal("Klik bij Jansen op 'Verwijderen'", Assert.Single(flow.Steps).Action);
+            Assert.Contains("“Klant verwijderen” (1 stap)", Assert.Single(notes));
+
+            Assert.True(tools.SetResult(A("""{"name":"klant verwijderen","outcome":"mislukt"}""")).Ok);
+            Assert.Equal(FlowOutcome.Failed, ProjectFlows.Load(folder).Single(f => f.Id == flow.Id).LastOutcome);
+            Assert.Contains("Klant verwijderen (happy, laatste uitslag: mislukt)", tools.ListFlows().Message);
+            Assert.Equal([folder, folder], changed);
+        }
+        finally { ProjectFlows.Changed -= OnChanged; }
+        Assert.Equal(2, ProjectFlows.Load(folder).Count);
+    }
+
+    [Fact]
+    public void An_existing_flow_is_only_replaced_when_asked()
+    {
+        var folder = Path.Combine(_dir, "app");
+        var mine = Sample();
+        mine.Instruction = "voeg een klant toe";
+        ProjectFlows.Save(folder, [mine]);
+        var tools = new FlowTools(() => folder);
+        var again = A(NewFlow);
+        again["name"] = "klant toevoegen";
+        Assert.False(tools.SaveFlow(again).Ok);
+        Assert.Equal(2, ProjectFlows.Load(folder).Single().Steps.Count);
+
+        again["replace"] = true;
+        Assert.True(tools.SaveFlow(again).Ok);
+        var after = ProjectFlows.Load(folder).Single();
+        Assert.Equal((mine.Id, "voeg een klant toe", mine.Description, 1), (after.Id, after.Instruction, after.Description, after.Steps.Count));
+    }
+
+    [Fact]
+    public void What_is_not_a_flow_is_refused_and_an_unreadable_file_is_kept()
+    {
+        var folder = Path.Combine(_dir, "app");
+        var tools = new FlowTools(() => folder);
+        Assert.False(tools.SaveFlow(A("""{"name":"x","kind":"happy","steps":[]}""")).Ok);
+        Assert.False(tools.SaveFlow(A("""{"name":"x","kind":"raar","steps":[{"action":"y"}]}""")).Ok);
+        Assert.False(tools.SetResult(A("""{"name":"bestaat niet","outcome":"geslaagd"}""")).Ok);
+        Assert.False(tools.SetResult(A("""{"name":"x","outcome":"misschien"}""")).Ok);
+        Assert.False(new FlowTools(() => null).SaveFlow(A(NewFlow)).Ok);
+
+        var file = ProjectFlows.FileOf(folder);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "{kapot");
+        Assert.False(tools.SaveFlow(A(NewFlow)).Ok);
+        Assert.Equal("{kapot", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public void Only_claude_in_a_project_with_computer_control_gets_the_flow_functions()
+    {
+        var r = new ToolRegistry();
+        new FlowTools(() => null).Register(r);
+        Assert.All(r.All, t => Assert.True(FlowTools.IsFlowTool(t.Name) && !ScreenControl.Operates(t.Name)));
+        bool Has(VoxSettings s) => r.All.All(t => VoxSession.ToolAllowed(s, t));
+        bool None(VoxSettings s) => !r.All.Any(t => VoxSession.ToolAllowed(s, t));
+        VoxSettings In(string folder) => new() { InputProvider = AiProvider.Claude, ControlProvider = AiProvider.Claude, ClaudeAccess = ClaudeAccess.Subscription, EnableComputerControl = true, ProjectFolder = folder };
+        Assert.True(Has(In(_dir)));
+        Assert.True(None(In("")));
+        var off = In(_dir);
+        off.EnableComputerControl = false;
+        Assert.True(None(off));
+
+        // The nested steps reach the CLI as an ordinary JSON schema.
+        var save = Vox.Core.ChatGpt.CodexAppServer.DynamicTools(r.Declarations(null)).Single(t => (string?)t!["name"] == FlowTools.Save)!;
+        Assert.Equal("string", (string?)save["inputSchema"]!["properties"]!["steps"]!["items"]!["properties"]!["action"]!["type"]);
+    }
+
+    [Fact]
+    public void Claude_offers_a_flow_for_something_a_user_does()
+    {
+        var guide = ClaudeProject.Guide(@"C:\proj");
+        Assert.Contains("Ja, maak en test de flow", guide);
+        Assert.Contains(FlowTools.Save, guide);
+        Assert.Contains("Veranderde alleen het uiterlijk", guide);
+        Assert.DoesNotContain(FlowTools.Save + ":", ClaudeProject.Guide(@"C:\proj", screen: false));
+        // The question itself is one the chat window can read.
+        var line = guide.Split('\n').Single(l => l.Contains("maak en test de flow", StringComparison.Ordinal)).Trim();
+        Assert.Equal(3, NextStep.Split("```vox-next\n" + line + "\n```").Next!.Choices.Count);
     }
 }
 

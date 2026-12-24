@@ -9,14 +9,15 @@ using System.Windows.Threading;
 using Vox.Core;
 using Vox.Core.Claude;
 using Vox.Shared;
+using Vox.Vision;
 
 namespace Vox.App;
 
 /// <summary>
 /// The project chat window: the whole conversation of the projectmodus as Claude Code shows it — requests, answers,
 /// thinking summaries, every step with its result, diffs — plus the changed files, the model/effort/scope choices and
-/// the size of the conversation. Movable and resizable; hidden from screenshots and click-through while Vox acts, so
-/// Claude neither sees nor clicks it.
+/// the size of the conversation. Movable and resizable; left out of Vox's own screenshots and click-through while Vox
+/// acts, so Claude neither sees nor clicks it. The user can put it on a screenshot.
 /// </summary>
 public partial class ProjectChatWindow : Window
 {
@@ -59,22 +60,23 @@ public partial class ProjectChatWindow : Window
         _live = session.ProjectTranscript;
 
         foreach (var m in ClaudeChat.Models) ModelBox.Items.Add(new ComboBoxItem { Content = VoxSession.ModelLabel(m.Id).Replace("Claude ", ""), Tag = m.Id });
-        if (_settings.ProjectFlowsOpen) ShowFlowsColumn(true);
+        ShowSides();
         PlaceWindow();
         FlowsPanel.Attach(session, settings);
-        FlowsPanel.CollapseRequested += () => SetFlowsOpen(false);
-        FlowsButton.Click += (_, _) => SetFlowsOpen(!_settings.ProjectFlowsOpen);
+        AttachSides();
+        AttachProject();
 
         SourceInitialized += (_, _) =>
         {
             _hwnd = new WindowInteropHelper(this).Handle;
-            // Claude's screenshots never show this window (it would hide the app under test).
-            if (Environment.GetEnvironmentVariable("VOX_ALLOW_CAPTURE") != "1")
-                Native.SetWindowDisplayAffinity(_hwnd, Native.WDA_EXCLUDEFROMCAPTURE);
+            // Claude's screenshots never show this window (it would hide the app under test); those of the user do.
+            if (Environment.GetEnvironmentVariable("VOX_ALLOW_CAPTURE") != "1") CaptureShield.Add(_hwnd);
         };
+        Closed += (_, _) => CaptureShield.Remove(_hwnd);
         TitleBar.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
-        CloseButton.Click += (_, _) => HideByUser();
-        Closing += (_, e) => { if (!_quitting) { e.Cancel = true; HideByUser(); } };
+        MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
+        CloseButton.Click += (_, _) => _ = CloseByUserAsync();
+        Closing += (_, e) => { if (!_quitting) { e.Cancel = true; _ = CloseByUserAsync(); } };
         PinButton.Click += (_, _) => { Topmost = !Topmost; PinButton.Foreground = Topmost ? Brushes.White : new SolidColorBrush(Color.FromRgb(0xE8, 0xE8, 0xEC)); PinButton.Content = Topmost ? "\uE840" : "\uE718"; };
         StopButton.Click += (_, _) => _session.EmergencyStop();
         NewButton.Click += (_, _) => _ = NewConversationAsync();
@@ -108,9 +110,14 @@ public partial class ProjectChatWindow : Window
         _live.Reset += () => Ui(() =>
         {
             if (_view is null) Rebuild();
-            else if (_view.Folder != (_live.Folder ?? "")) { HideConversations(); CloseView(); } // another project
+            else if (_view.Folder != (_live.Folder ?? "")) CloseView(); // another project
+            RefreshConversations();
         });
-        _live.StateChanged += () => Ui(() => { if (_view is null) UpdateState(); });
+        _live.StateChanged += () => Ui(() =>
+        {
+            if (_view is null) UpdateState();
+            if (_wasBusy != _live.Busy) { _wasBusy = _live.Busy; RefreshConversations(); } // a new conversation, or one used just now
+        });
 
         Refresh();
         Rebuild();
@@ -137,38 +144,18 @@ public partial class ProjectChatWindow : Window
 
     private void AttachConversations()
     {
-        // The list lies over the conversation; with a see-through window the text under it would show.
-        ConversationsPanel.IsVisibleChanged += (_, _) => FilesExpander.Opacity = Scroll.Opacity = EmptyText.Opacity = ConversationsPanel.IsVisible ? 0 : 1;
-        HistoryButton.Click += (_, _) => { if (ConversationsPanel.IsVisible) HideConversations(); else ShowConversations(); };
-        ConversationsPanel.Closed += HideConversations;
         ConversationsPanel.NewRequested += () => _ = NewConversationAsync();
         ConversationsPanel.OwnChosen += c => _ = OpenOwnAsync(c);
         ConversationsPanel.OwnRemoved += c => _ = RemoveOwnAsync(c);
+        ConversationsPanel.OtherChosen += (folder, c) => _ = OpenOtherAsync(folder, c);
         ConversationsPanel.AppChosen += c => _ = ReadAsync(c);
         BackButton.Click += (_, _) => CloseView();
         ContinueButton.Click += async (_, _) => { if (await ContinueViewedAsync()) InputBox.Focus(); };
     }
 
-    /// <summary>The clock button: all conversations of the project, also those of the user's own Claude Code.</summary>
-    public void ShowConversations()
-    {
-        if (_session.ProjectFolder is null) return;
-        ConversationsPanel.Visibility = Visibility.Visible;
-        _ = LoadConversationsAsync(keepSearch: false);
-    }
-
-    private async Task LoadConversationsAsync(bool keepSearch)
-    {
-        try { await ConversationsPanel.LoadAsync(_session, keepSearch); }
-        catch (Exception ex) { VoxLog.Write("Gesprekkenlijst laden mislukt: " + ex.Message); }
-    }
-
-    private void HideConversations() => ConversationsPanel.Visibility = Visibility.Collapsed;
-
     private async Task NewConversationAsync()
     {
         if (_live.Busy) { Notice(BusyNotice); return; }
-        HideConversations();
         CloseView();
         await _session.NewProjectConversationAsync(); // the current one stays in the list
     }
@@ -181,7 +168,6 @@ public partial class ProjectChatWindow : Window
             try { await _session.SwitchProjectConversationAsync(c.Id); }
             catch (Exception ex) { Notice("Gesprek openen: " + ex.Message); return; }
         }
-        HideConversations();
         CloseView();
     }
 
@@ -190,13 +176,12 @@ public partial class ProjectChatWindow : Window
         if (c.Current && _live.Busy) { Notice(BusyNotice); return; }
         try { await _session.RemoveProjectConversationAsync(c.Id); }
         catch (Exception ex) { Notice("Uit de lijst halen: " + ex.Message); }
-        await LoadConversationsAsync(keepSearch: true);
+        RefreshConversations();
     }
 
     /// <summary>Shows a conversation of the user's own Claude Code. Reading only: Vox's own conversation goes on in the background.</summary>
     private async Task ReadAsync(AppConversation c)
     {
-        HideConversations();
         int read = ++_reading;
         ConversationTitle.Text = "· laden…";
         ProjectTranscript view;
@@ -258,7 +243,7 @@ public partial class ProjectChatWindow : Window
     private void UpdateConversationTitle()
     {
         var first = _viewed?.Title ?? _transcript.Snapshot().FirstOrDefault(e => e.Kind == ProjectEntryKind.User)?.Text;
-        ConversationTitle.Text = first is null ? (_transcript.ConversationId is null ? "nieuw gesprek" : "") : "· " + first.ReplaceLineEndings(" ");
+        ConversationTitle.Text = first is null ? (_transcript.ConversationId is null && _session.ProjectFolder is not null ? "nieuw gesprek" : "") : "· " + first.ReplaceLineEndings(" ");
         ConversationTitle.ToolTip = first;
     }
 
@@ -268,8 +253,7 @@ public partial class ProjectChatWindow : Window
     public void Refresh()
     {
         var folder = _session.ProjectFolder;
-        ProjectName.Text = folder is null ? "Geen project" : ClaudeProject.Name(folder);
-        ToolTip = folder;
+        ShowProject(folder);
         Title = folder is null ? "Vox: projectgesprek" : "Vox: " + ClaudeProject.Name(folder);
         _updatingChoices = true;
         Select(ModelBox, _settings.ProjectModel);
@@ -332,11 +316,19 @@ public partial class ProjectChatWindow : Window
         catch (Exception ex) { VoxLog.Write("Projectkeuzes toepassen mislukt: " + ex.Message); }
     }
 
-    private void HideByUser()
+    /// <summary>The user closes the window: Vox leaves the project. Minimizing keeps Claude at work in it.</summary>
+    private async Task CloseByUserAsync()
     {
+        if (_live.Busy && _session.ProjectFolder is not null
+            && MessageBox.Show(this, "Claude is nog bezig in dit project. Als je het chatvenster sluit, stopt hij. Toch sluiten?\n\nMet het streepje zet je het venster in de taakbalk en werkt hij door.",
+                "Vox", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         Hide();
+        CloseView();
         _settings.ProjectChatVisible = false;
         _saveSettings();
+        try { await _session.SetProjectOpenAsync(false); }
+        catch (Exception ex) { VoxLog.Write("Project sluiten mislukt: " + ex.Message); }
+        ProjectChanged?.Invoke();
     }
 
     /// <summary>Vox quits: really close.</summary>
@@ -362,45 +354,10 @@ public partial class ProjectChatWindow : Window
             // Right side of the screen, under the overlay.
             WindowStartupLocation = WindowStartupLocation.Manual;
             Height = Math.Min(Height, wa.Height - 120);
-            if (_settings.ProjectFlowsOpen) Width += FlowsWidth;
+            Width += SidesWidth;
             Left = Math.Max(wa.Left + 8, wa.Right - Width - 24);
             Top = wa.Top + 90;
         }
-    }
-
-    // ================================================================== flows panel
-
-    private const double FlowsWidth = 360;
-
-    private void ShowFlowsColumn(bool open)
-    {
-        FlowsColumn.Width = new GridLength(open ? FlowsWidth : 0);
-        FlowsBorder.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        MinWidth = 380 + (open ? FlowsWidth : 0);
-    }
-
-    /// <summary>Unfolds the flows to the left of the chat (the chat stays where it is) or folds them away.</summary>
-    private void SetFlowsOpen(bool open)
-    {
-        if (open == _settings.ProjectFlowsOpen) return;
-        _settings.ProjectFlowsOpen = open;
-        var wa = SystemParameters.WorkArea;
-        if (open)
-        {
-            ShowFlowsColumn(true);
-            double left = Left - FlowsWidth;
-            if (left < wa.Left) left = wa.Left; // no room on the left: the window grows to the right instead
-            Width += FlowsWidth;
-            Left = left;
-        }
-        else
-        {
-            Left += FlowsWidth;
-            Width = Math.Max(380, Width - FlowsWidth);
-            ShowFlowsColumn(false);
-        }
-        _saveSettings();
-        RememberBounds();
     }
 
     private void RememberBounds()
@@ -427,9 +384,8 @@ public partial class ProjectChatWindow : Window
     private async void Send()
     {
         var text = InputBox.Text.Trim();
-        if (text.Length == 0) return;
+        if (text.Length == 0 || _session.ProjectFolder is null) return;
         if (_view is not null && !await ContinueViewedAsync()) return; // the text stays
-        HideConversations();
         InputBox.Clear();
         await SendToClaudeAsync(text);
     }
@@ -438,7 +394,6 @@ public partial class ProjectChatWindow : Window
     private async Task SendAsync(string text)
     {
         if (_view is not null && !await ContinueViewedAsync()) return;
-        HideConversations();
         await SendToClaudeAsync(text);
     }
 
@@ -460,6 +415,7 @@ public partial class ProjectChatWindow : Window
         UpdateBusy();
         UpdateFiles();
         UpdateNext();
+        if (!_transcript.Busy) FoldLast(AtEnd); // stopped without an answer
     }
 
     private void UpdateBusy()
@@ -501,9 +457,11 @@ public partial class ProjectChatWindow : Window
     {
         var last = _transcript.Snapshot().LastOrDefault(e => e.Kind == ProjectEntryKind.Tool && string.Equals(e.FilePath, path, StringComparison.OrdinalIgnoreCase) && e.Diff is { Count: > 0 });
         if (last is null) return;
-        while (!_views.ContainsKey(last.Id) && EntriesPanel.Children.OfType<Button>().FirstOrDefault() is { Tag: IReadOnlyList<ProjectEntry> earlier } more) ShowEarlier(more, earlier);
+        while (!_views.ContainsKey(last.Id) && !_groups.ContainsKey(last.Id) && EntriesPanel.Children.OfType<Button>().FirstOrDefault() is { Tag: IReadOnlyList<ProjectEntry> earlier } more) ShowEarlier(more, earlier);
+        if (_groups.TryGetValue(last.Id, out var group) && group.Line is { } line) line.IsExpanded = true;
         if (!_views.TryGetValue(last.Id, out var view)) return;
         if (view is Expander ex) ex.IsExpanded = true;
+        Scroll.UpdateLayout();
         view.BringIntoView();
     }
 
@@ -515,11 +473,13 @@ public partial class ProjectChatWindow : Window
     {
         EntriesPanel.Children.Clear();
         _views.Clear();
+        _groups.Clear();
+        _steps = null;
         var all = _transcript.Snapshot();
-        int hidden = Math.Max(0, all.Count - FirstShown);
+        int hidden = ProjectSteps.SplitBefore(all, Math.Max(0, all.Count - FirstShown));
         if (hidden > 0) EntriesPanel.Children.Add(EarlierButton(all.Take(hidden).ToList()));
-        foreach (var e in all.Skip(hidden)) Add(e, scroll: false);
-        EmptyText.Visibility = EntriesPanel.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var view in BuildPart(all.Skip(hidden), end: true)) EntriesPanel.Children.Add(view);
+        EmptyText.Visibility = EntriesPanel.Children.Count == 0 && _session.ProjectFolder is not null ? Visibility.Visible : Visibility.Collapsed;
         UpdateConversationTitle();
         UpdateState();
         Scroll.ScrollToEnd();
@@ -542,24 +502,29 @@ public partial class ProjectChatWindow : Window
         if (at < 0) return;
         double fromEnd = Scroll.ScrollableHeight - Scroll.VerticalOffset;
         EntriesPanel.Children.RemoveAt(at);
-        int hidden = Math.Max(0, earlier.Count - FirstShown);
+        int hidden = ProjectSteps.SplitBefore(earlier, Math.Max(0, earlier.Count - FirstShown));
         if (hidden > 0) EntriesPanel.Children.Insert(at++, EarlierButton(earlier.Take(hidden).ToList()));
-        foreach (var e in earlier.Skip(hidden))
-        {
-            var view = Build(e);
-            _views[e.Id] = view;
-            EntriesPanel.Children.Insert(at++, view);
-        }
+        foreach (var view in BuildPart(earlier.Skip(hidden), end: false)) EntriesPanel.Children.Insert(at++, view);
         Scroll.UpdateLayout();
         Scroll.ScrollToVerticalOffset(Scroll.ScrollableHeight - fromEnd);
     }
 
+    private bool AtEnd => Scroll.VerticalOffset >= Scroll.ScrollableHeight - 40;
+
     private void Add(ProjectEntry e, bool scroll)
     {
-        bool atEnd = Scroll.VerticalOffset >= Scroll.ScrollableHeight - 40;
-        var view = Build(e);
-        _views[e.Id] = view;
-        EntriesPanel.Children.Add(view);
+        bool atEnd = AtEnd;
+        if (ProjectSteps.IsStep(e))
+        {
+            if (_steps is null) EntriesPanel.Children.Add((_steps = new StepGroup()).Root);
+            AddStep(_steps, e);
+        }
+        else
+        {
+            FoldLast(atEnd);
+            _steps = null;
+            EntriesPanel.Children.Add(_views[e.Id] = Build(e));
+        }
         while (EntriesPanel.Children.Count > ProjectTranscript.MaxEntries) EntriesPanel.Children.RemoveAt(0);
         EmptyText.Visibility = Visibility.Collapsed;
         if (scroll && atEnd) Dispatcher.BeginInvoke(Scroll.ScrollToEnd, DispatcherPriority.Background);
@@ -567,28 +532,22 @@ public partial class ProjectChatWindow : Window
 
     private void Replace(ProjectEntry e)
     {
-        if (!_views.TryGetValue(e.Id, out var old)) return;
-        int i = EntriesPanel.Children.IndexOf(old);
-        if (i < 0) return;
+        if (_groups.TryGetValue(e.Id, out var group) && group.Line is not null) UpdateLine(group);
+        if (!_views.TryGetValue(e.Id, out var old) || old.Parent is not Panel panel) return;
+        int i = panel.Children.IndexOf(old);
         bool wasOpen = old is Expander { IsExpanded: true };
         var view = Build(e);
         if (wasOpen && view is Expander ex) ex.IsExpanded = true;
         // (Children[i] = view throws "Specified index is already in use": WPF needs remove, then insert.)
-        EntriesPanel.Children.RemoveAt(i);
-        EntriesPanel.Children.Insert(i, view);
+        panel.Children.RemoveAt(i);
+        panel.Children.Insert(i, view);
         _views[e.Id] = view;
     }
 
     private FrameworkElement Build(ProjectEntry e) => e.Kind switch
     {
-        ProjectEntryKind.User => new Border
-        {
-            Background = UserBg, CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 9, 14, 10), Margin = new Thickness(48, 16, 0, 10),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Child = Selectable(e.Text),
-            ToolTip = e.Detail,
-        },
-        ProjectEntryKind.Assistant => new Border { Margin = new Thickness(0, 10, 0, 10), Child = MarkdownView.Build(e.Text, _transcript.Folder, TextSize) },
+        ProjectEntryKind.User => Request(e),
+        ProjectEntryKind.Assistant => Answer(e),
         ProjectEntryKind.Files => FilesCard(e),
         ProjectEntryKind.Thinking => Thinking(e),
         ProjectEntryKind.Tool => Tool(e),

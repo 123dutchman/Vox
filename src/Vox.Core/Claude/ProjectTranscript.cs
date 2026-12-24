@@ -43,9 +43,19 @@ public sealed class ProjectEntry
     public IReadOnlyList<TurnFile>? Files { get; init; }
     /// <summary>For that card: the files that were put back (<see cref="ProjectTranscript.UndoFiles"/>).</summary>
     public IReadOnlyCollection<string> Undone { get; internal set; } = [];
-    public DateTime TimeUtc { get; init; } = DateTime.UtcNow;
+    public DateTime TimeUtc { get; internal set; } = DateTime.UtcNow;
+    /// <summary>For a request: its id in Claude's own file, to go back to it (null: not known).</summary>
+    public string? Uuid { get; init; }
+    /// <summary>For the note above a request that answers a question: that question.</summary>
+    internal NextStep? Asked { get; init; }
+    /// <summary>For a request: how big the conversation was before it.</summary>
+    internal long TokensBefore { get; init; }
+    /// <summary>For Edit and Write: this step made the file.</summary>
+    internal bool Created { get; set; }
     /// <summary>From the saved conversation (before Vox started this CLI), not live.</summary>
     public bool History { get; init; }
+    /// <summary>A note that belongs to a step (the answer to a permission question): it folds away with the steps.</summary>
+    public bool AboutStep { get; init; }
 }
 
 /// <summary>
@@ -69,9 +79,16 @@ public sealed class ProjectTranscript
     private readonly Dictionary<string, ChangedFile> _files = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _created = [];
     private readonly List<ProjectEntry> _turn = []; // the steps of this turn that changed a file
+    // Vox asked Claude to look at the screen once more: the line for it, until Claude does or says more than "klopt".
+    private ProjectEntry? _check;
+    private readonly List<string> _checkThoughts = [];
     private NextStep? _next;
     private bool _nextHidden;
     private string? _undoNote;
+    // What the user went back over, and is still there: files Claude changed, and that commands ran.
+    private readonly HashSet<string> _leftBehind = new(StringComparer.OrdinalIgnoreCase);
+    private bool _commandsBehind, _tellBehind;
+    private DateTime? _at; // when the message now read from the file was written
     private int _number;
 
     /// <param name="describeVoxTool">Vox's own description of one of its functions (name without prefix, arguments), or null.</param>
@@ -145,7 +162,10 @@ public sealed class ProjectTranscript
         _files.Clear();
         _turn.Clear();
         _created.Clear();
+        EndCheck();
         (_next, _nextHidden, _undoNote) = (null, false, null);
+        _leftBehind.Clear();
+        _commandsBehind = _tellBehind = false;
         Folder = folder;
         ConversationId = conversationId;
         ContextTokens = 0;
@@ -164,29 +184,65 @@ public sealed class ProjectTranscript
                 if (!line.StartsWith('{') || !(line.Contains("\"type\":\"user\"") || line.Contains("\"type\":\"assistant\"") || line.Contains("compact_boundary"))) continue;
                 JsonObject? ev;
                 try { ev = JsonNode.Parse(line) as JsonObject; } catch { continue; }
-                if (ev is not null) ApplyCore(ev, history: true, out _);
+                if (ev is null) continue;
+                _at = DateTime.TryParse((string?)ev["timestamp"], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : _at;
+                ApplyCore(ev, history: true, out _);
             }
             CloseTurn(history: true);
             // Only the last part of a very long conversation.
             if (_entries.Count > MaxEntries) _entries.RemoveRange(0, _entries.Count - MaxEntries);
         }
         catch (Exception ex) { VoxLog.Write("Projectgesprek kon niet worden gelezen: " + ex.Message); }
+        finally { _at = null; }
     }
 
     /// <summary>A request the user typed or said (shown at once, before the CLI echoes anything).</summary>
-    public void UserSaid(string text)
+    /// <param name="uuid">The id the CLI keeps it under.</param>
+    public void UserSaid(string text, string? uuid = null)
     {
         List<(ProjectEntry Entry, bool New)> added = [];
-        lock (_sync) AddRequest(added, text.Trim(), history: false);
+        lock (_sync) AddRequest(added, text.Trim(), history: false, uuid);
         foreach (var (e, _) in added) Added?.Invoke(e);
         SetBusy(true);
     }
 
-    /// <summary>A note from Vox itself (e.g. "Onderbroken.").</summary>
-    public void Note(string text, bool error = false)
+    /// <summary>Something Vox itself told Claude (<see cref="VoxMessages"/>): one line, and Claude's open question stays.</summary>
+    public void VoxSaid(string text)
     {
         ProjectEntry e;
-        lock (_sync) e = AddCore(new ProjectEntry { Id = NextId(), Kind = error ? ProjectEntryKind.Error : ProjectEntryKind.Info, Text = text });
+        lock (_sync) e = AddVoxLine(text, history: false);
+        Added?.Invoke(e);
+    }
+
+    private ProjectEntry AddVoxLine(string text, bool history)
+    {
+        EndCheck();
+        var line = AddCore(new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.Info, Text = VoxMessages.Line(text), AboutStep = true, History = history });
+        if (VoxMessages.IsCheck(text)) _check = line;
+        return line;
+    }
+
+    private void EndCheck()
+    {
+        _check = null;
+        _checkThoughts.Clear();
+    }
+
+    /// <summary>The check became real work or a real answer: what Claude thought before it is shown after all.</summary>
+    private void CheckGoesOn(List<(ProjectEntry, bool)> changes, bool history)
+    {
+        if (_check is null) return;
+        foreach (var thought in _checkThoughts)
+            changes.Add((AddCore(new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.Thinking, Text = thought, History = history }), true));
+        EndCheck();
+    }
+
+    /// <summary>A note from Vox itself (e.g. "Onderbroken.").</summary>
+    /// <param name="aboutStep">It belongs to the step Claude is taking (<see cref="ProjectEntry.AboutStep"/>).</param>
+    public void Note(string text, bool error = false, bool aboutStep = false)
+    {
+        ProjectEntry e;
+        lock (_sync) e = AddCore(new ProjectEntry { Id = NextId(), Kind = error ? ProjectEntryKind.Error : ProjectEntryKind.Info, Text = text, AboutStep = aboutStep });
         Added?.Invoke(e);
     }
 
@@ -204,12 +260,13 @@ public sealed class ProjectTranscript
     }
 
     /// <summary>A request; the question it answers stays readable above it (the buttons go).</summary>
-    private void AddRequest(List<(ProjectEntry, bool)> changes, string text, bool history)
+    private void AddRequest(List<(ProjectEntry, bool)> changes, string text, bool history, string? uuid)
     {
+        EndCheck();
         if (_next is { } asked)
-            changes.Add((AddCore(new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.Info, Text = "Claude vroeg: " + asked.Question, History = history }), true));
+            changes.Add((AddCore(new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.Info, Text = "Claude vroeg: " + asked.Question, Asked = asked, History = history }), true));
         (_next, _nextHidden) = (null, false);
-        changes.Add((AddCore(UserEntry(text, history)), true));
+        changes.Add((AddCore(UserEntry(text, history, uuid)), true));
     }
 
     /// <summary>The end of a turn: a card with the files it changed, when there are any.</summary>
@@ -254,14 +311,102 @@ public sealed class ProjectTranscript
         return results;
     }
 
+    // ------------------------------------------------------------------ going back to an earlier request
+
+    /// <summary>The files changed since a request that can still be put back.</summary>
+    public IReadOnlyList<TurnFile> ChangedSince(ProjectEntry request)
+    {
+        lock (_sync)
+            return CardsSince(request).SelectMany(c => c.Files!.Where(f => !c.Undone.Contains(f.Path)))
+                .GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase)
+                .Select(g => new TurnFile(g.Key, g.Sum(f => f.Added), g.Sum(f => f.Removed), g.Any(f => f.Created), g.SelectMany(f => f.Steps).ToList())).ToList();
+    }
+
+    private List<ProjectEntry> CardsSince(ProjectEntry request)
+    {
+        int at = _entries.IndexOf(request);
+        return at < 0 ? [] : _entries.Skip(at).Where(e => e.Files is not null).ToList();
+    }
+
+    /// <summary>
+    /// Puts back every file as it was before a request, the last turn first. A file that cannot be put back in one turn
+    /// is left alone in the turns before it too. Only <see cref="RewindTo"/> after this tells Claude.
+    /// </summary>
+    internal IReadOnlyList<UndoResult> UndoSince(ProjectEntry request, Action<string>? remove = null)
+    {
+        List<ProjectEntry> cards;
+        lock (_sync) cards = CardsSince(request);
+        var results = new Dictionary<string, UndoResult>(StringComparer.OrdinalIgnoreCase);
+        for (int i = cards.Count - 1; i >= 0; i--)
+        {
+            var card = cards[i];
+            var open = card.Files!.Where(f => !card.Undone.Contains(f.Path) && !(results.TryGetValue(f.Path, out var r) && r.Problem is not null)).ToList();
+            foreach (var r in FileUndo.Undo(open, remove)) results[r.Path] = r;
+            lock (_sync) card.Undone = [.. card.Undone, .. open.Select(f => f.Path).Where(p => results[p].Problem is null)];
+        }
+        return results.Values.ToList();
+    }
+
+    /// <summary>
+    /// The conversation is again as it was before a request: that request and all after it go, a question it answered is
+    /// open again. Claude hears with the next request which files are not as this conversation left them.
+    /// </summary>
+    /// <param name="conversationId">The shortened conversation (<see cref="ConversationRewind"/>); null: a new one.</param>
+    internal void RewindTo(ProjectEntry request, string? conversationId)
+    {
+        lock (_sync)
+        {
+            int at = _entries.IndexOf(request);
+            if (at < 0) return;
+            var gone = _entries.Skip(at).ToList();
+            var asked = at > 0 ? _entries[at - 1].Asked : null;
+            if (asked is not null) at--;
+            _entries.RemoveRange(at, _entries.Count - at);
+            _tools.Clear();
+            _turn.Clear();
+            _created.Clear();
+            EndCheck();
+            (_next, _nextHidden) = (asked, false);
+            ConversationId = conversationId;
+            ContextTokens = request.TokensBefore;
+            Busy = false;
+
+            _files.Clear();
+            var undone = Undone(_entries);
+            foreach (var step in _entries.Where(e => IsFileChange(e) && !undone.Contains(e))) CountChange(step);
+            // Put back by the user, and not changed again after that. Claude may have heard it only in what is gone now.
+            var back = new List<string>();
+            for (int i = 0; i < _entries.Count; i++)
+                foreach (var path in _entries[i].Undone)
+                    if (!_entries.Skip(i + 1).Any(e => IsFileChange(e) && string.Equals(e.FilePath, path, StringComparison.OrdinalIgnoreCase))) back.Add(RelativePath(path));
+            _undoNote = back.Count == 0 ? null : string.Join(", ", back.Distinct(StringComparer.OrdinalIgnoreCase));
+
+            var goneUndone = Undone(gone);
+            _leftBehind.UnionWith(gone.Where(e => IsFileChange(e) && !goneUndone.Contains(e)).Select(e => RelativePath(e.FilePath!)));
+            _commandsBehind |= gone.Any(e => e.Tool is "Bash" or "PowerShell");
+            // Going back again can also take away the request that told Claude: tell it again.
+            _tellBehind = _leftBehind.Count > 0 || _commandsBehind;
+        }
+        Reset?.Invoke();
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>The steps whose change was taken back.</summary>
+    private static HashSet<ProjectEntry> Undone(IEnumerable<ProjectEntry> entries) =>
+        entries.Where(e => e.Files is not null).SelectMany(c => c.Files!.Where(f => c.Undone.Contains(f.Path)).SelectMany(f => f.Steps)).ToHashSet();
+
     /// <summary>What Claude must know with the next request: files the user put back. Given once.</summary>
     internal string? TakeUndoNote()
     {
         lock (_sync)
         {
-            if (_undoNote is not { } files) return null;
+            var rewound = !_tellBehind ? null : "<system-reminder>De gebruiker heeft dit gesprek in Vox teruggespoeld. Wat daarna kwam zie je niet meer."
+                + (_leftBehind.Count > 0 ? $" Deze bestanden zijn daarin gewijzigd en staan nog zo: {string.Join(", ", _leftBehind)}. Lees ze opnieuw als je ze nodig hebt." : "")
+                + (_commandsBehind ? " Er zijn ook opdrachten uitgevoerd die iets veranderd kunnen hebben." : "") + "</system-reminder>";
+            _tellBehind = false;
+            if (_undoNote is not { } files) return rewound;
             _undoNote = null;
-            return $"<system-reminder>De gebruiker heeft in Vox je eerdere wijzigingen ongedaan gemaakt in: {files}. Die bestanden zijn weer zoals daarvoor (een nieuw bestand is weg). Lees ze opnieuw als je ze nodig hebt en zet de wijzigingen niet uit jezelf terug.</system-reminder>";
+            return rewound + $"<system-reminder>De gebruiker heeft in Vox je eerdere wijzigingen ongedaan gemaakt in: {files}. Die bestanden zijn weer zoals daarvoor (een nieuw bestand is weg). Lees ze opnieuw als je ze nodig hebt en zet de wijzigingen niet uit jezelf terug.</system-reminder>";
         }
     }
 
@@ -296,9 +441,17 @@ public sealed class ProjectTranscript
                             var (text, asked) = NextStep.Split(raw);
                             if (asked is not null) { (_next, _nextHidden) = (asked, false); state = true; }
                             if (text.Length == 0) break;
+                            if (_check is { } check && VoxMessages.Agrees(text))
+                            {
+                                check.Text = VoxMessages.CheckedLine;
+                                changes.Add((check, false));
+                                break;
+                            }
+                            CheckGoesOn(changes, history);
                             changes.Add((AddCore(new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.Assistant, Text = text, History = history }), true));
                             break;
                         case "thinking" when ((string?)block["thinking"])?.Trim() is { Length: > 0 } thought:
+                            if (_check is not null) { _checkThoughts.Add(thought); break; }
                             changes.Add((AddCore(new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.Thinking, Text = thought, History = history }), true));
                             break;
                         case "tool_use" when (string?)block["name"] is "mcp__ccd_turn__wrap_up":
@@ -308,6 +461,7 @@ public sealed class ProjectTranscript
                         case "tool_use" when (string?)block["name"] is "mcp__ccd_turn__update_plan":
                             break; // that app's task list: no step
                         case "tool_use":
+                            CheckGoesOn(changes, history);
                             if (ToolEntry(block, history) is { } tool) changes.Add((tool, true));
                             break;
                     }
@@ -336,7 +490,8 @@ public sealed class ProjectTranscript
                 void EndOfTurnThenRequest(string request)
                 {
                     if (CloseTurn(history: true) is { } before) changes.Add((before, true));
-                    AddRequest(changes, request, history: true);
+                    if (VoxMessages.IsOurs(request)) changes.Add((AddVoxLine(request, history: true), true));
+                    else AddRequest(changes, request, history: true, (string?)ev["uuid"]);
                 }
 
             case "system" when (string?)ev["subtype"] == "compact_boundary":
@@ -353,6 +508,7 @@ public sealed class ProjectTranscript
                 if (ev["is_error"] is JsonValue err && err.TryGetValue<bool>(out var e) && e && (string?)ev["subtype"] != "error_during_execution")
                     changes.Add((AddCore(new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.Error, Text = "Fout: " + ((string?)ev["result"] ?? (string?)ev["subtype"] ?? "onbekend") }), true));
                 if (CloseTurn(history: false) is { } card) changes.Add((card, true));
+                EndCheck();
                 Busy = false;
                 state = true;
                 break;
@@ -439,13 +595,22 @@ public sealed class ProjectTranscript
                 entry.Change = new FileChange(hunks, created, (string?)structured?["content"], (string?)structured?["originalFile"], (string?)structured?["oldString"], (string?)structured?["newString"]);
             _turn.Add(entry);
             if (created) _created.Add(entry.Id);
+            entry.Created = created;
             entry.Output = $"+{added} −{removed}" + (created ? " (nieuw bestand)" : "");
-            _files[path] = _files.TryGetValue(path, out var known)
-                ? known with { Added = known.Added + added, Removed = known.Removed + removed, LastUtc = entry.TimeUtc }
-                : new ChangedFile(path, added, removed, created, entry.TimeUtc);
+            CountChange(entry);
         }
         return entry;
     }
+
+    private void CountChange(ProjectEntry step)
+    {
+        var path = step.FilePath!;
+        _files[path] = _files.TryGetValue(path, out var known)
+            ? known with { Added = known.Added + step.LinesAdded, Removed = known.Removed + step.LinesRemoved, LastUtc = step.TimeUtc }
+            : new ChangedFile(path, step.LinesAdded, step.LinesRemoved, step.Created, step.TimeUtc);
+    }
+
+    private static bool IsFileChange(ProjectEntry e) => e is { Ok: true, FilePath: not null, Tool: "Edit" or "Write" or "NotebookEdit" };
 
     /// <summary>A path as the chat shows it: relative inside the project folder, full outside it.</summary>
     public string RelativePath(string path)
@@ -467,10 +632,15 @@ public sealed class ProjectTranscript
 
 
     /// <summary>A request of the user; a test flow shows as one line, with the whole request as detail.</summary>
-    private ProjectEntry UserEntry(string text, bool history) => ProjectFlows.ShortForm(text) is { } flow
-        ? new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.User, Text = flow, Detail = text, History = history }
-        : new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.User, Text = text, History = history };
-    private ProjectEntry AddCore(ProjectEntry e) { _entries.Add(e); return e; }
+    private ProjectEntry UserEntry(string text, bool history, string? uuid) => ProjectFlows.ShortForm(text) is { } flow
+        ? new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.User, Text = flow, Detail = text, History = history, Uuid = uuid, TokensBefore = ContextTokens }
+        : new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.User, Text = text, History = history, Uuid = uuid, TokensBefore = ContextTokens };
+    private ProjectEntry AddCore(ProjectEntry e)
+    {
+        if (e.History && _at is { } at) e.TimeUtc = at;
+        _entries.Add(e);
+        return e;
+    }
 
     private string NextId() => "e" + Interlocked.Increment(ref _number);
 }

@@ -164,11 +164,13 @@ public sealed class ClaudeCli : IAsyncDisposable
     }
 
     /// <summary>Sends a user message: text and images (content blocks of the Messages API).</summary>
-    public void Send(JsonArray content) => Write(new JsonObject
+    /// <param name="uuid">The id the message gets in the conversation (null: the CLI picks one).</param>
+    public void Send(JsonArray content, string? uuid = null)
     {
-        ["type"] = "user",
-        ["message"] = new JsonObject { ["role"] = "user", ["content"] = content },
-    });
+        var message = new JsonObject { ["type"] = "user", ["message"] = new JsonObject { ["role"] = "user", ["content"] = content } };
+        if (uuid is not null) message["uuid"] = uuid;
+        Write(message);
+    }
 
     /// <summary>The process id of the CLI (its children are the programs Claude started).</summary>
     public int ProcessId { get { try { return _process.Id; } catch { return 0; } } }

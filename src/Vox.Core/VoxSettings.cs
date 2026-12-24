@@ -189,7 +189,10 @@ public sealed class VoxSettings
     /// <summary>The Claude model for project work; apart from <see cref="ClaudeModel"/> (Claude outside a project).</summary>
     public string ProjectModel { get; set; } = Vox.Core.Claude.ClaudeChat.DefaultModel;
 
-    /// <summary>The project chat window (conversation, thinking, changed files) is shown in the projectmodus.</summary>
+    /// <summary>
+    /// The project chat window is open. Closed: no projectmodus, and <see cref="ProjectFolder"/> is only the project it
+    /// opens with next time.
+    /// </summary>
     public bool ProjectChatVisible { get; set; } = true;
 
     /// <summary>Where the project chat window was: left, top, width, height (empty: Vox chooses).</summary>
@@ -205,8 +208,11 @@ public sealed class VoxSettings
     [JsonIgnore]
     public byte ProjectChatAlpha => (byte)Math.Round(255 * (100 - Math.Clamp(ProjectChatTransparency, 0, MaxChatTransparency)) / 100.0);
 
-    /// <summary>The flows panel of the project chat window is unfolded.</summary>
+    /// <summary>The flows panel of the project chat window (on the right) is unfolded.</summary>
     public bool ProjectFlowsOpen { get; set; }
+
+    /// <summary>The panel with all conversations (on the left of the project chat) is unfolded.</summary>
+    public bool ProjectConversationsOpen { get; set; }
 
     /// <summary>In the projectmodus Claude may build, test and run without asking (dotnet build/test/run, npm test/run).</summary>
     public bool ProjectAllowSafeCommands { get; set; } = true;
@@ -223,9 +229,9 @@ public sealed class VoxSettings
     /// </summary>
     public bool ProjectTestOwnWindowsOnly { get; set; } = true;
 
-    /// <summary>Whether the projectmodus applies: a folder is chosen and Claude talks through the CLI.</summary>
+    /// <summary>Whether the projectmodus applies: the chat window is open with a project, and Claude talks through the CLI.</summary>
     [JsonIgnore]
-    public bool ProjectModeActive => ProjectFolder.Length > 0 && InputProvider == AiProvider.Claude && ClaudeAccess == ClaudeAccess.Subscription;
+    public bool ProjectModeActive => ProjectChatVisible && ProjectFolder.Length > 0 && InputProvider == AiProvider.Claude && ClaudeAccess == ClaudeAccess.Subscription;
 
     /// <summary>Whether Claude does a job with these choices.</summary>
     [JsonIgnore]

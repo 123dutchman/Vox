@@ -73,15 +73,44 @@ public static class ProjectFlows
         var file = FileOf(folder);
         lock (Sync)
         {
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                var tmp = file + ".tmp";
-                File.WriteAllText(tmp, JsonSerializer.Serialize(flows, Json));
-                File.Move(tmp, file, overwrite: true);
-            }
+            try { Write(file, flows); }
             catch (Exception ex) { VoxLog.Write("Flows konden niet worden opgeslagen: " + ex.Message); }
         }
+    }
+
+    /// <summary>The flows of a project (its folder) were changed by Claude, not in the flows panel. Any thread.</summary>
+    public static event Action<string>? Changed;
+
+    /// <summary>Changes the stored flows in one go. Returns what went wrong, or null.</summary>
+    /// <param name="change">False: leave everything as it is.</param>
+    internal static string? Change(string folder, Func<List<ProjectFlow>, bool> change)
+    {
+        var file = FileOf(folder);
+        lock (Sync)
+        {
+            try
+            {
+                // Unreadable: stop here, saving would throw away the flows in it.
+                var flows = File.Exists(file) ? JsonSerializer.Deserialize<List<ProjectFlow>>(File.ReadAllText(file), Json) ?? [] : [];
+                if (!change(flows)) return null;
+                Write(file, flows);
+            }
+            catch (Exception ex)
+            {
+                VoxLog.Write("Flows konden niet worden gewijzigd: " + ex.Message);
+                return ex.Message;
+            }
+        }
+        Changed?.Invoke(folder);
+        return null;
+    }
+
+    private static void Write(string file, IReadOnlyList<ProjectFlow> flows)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var tmp = file + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(flows, Json));
+        File.Move(tmp, file, overwrite: true);
     }
 
     /// <summary>Why this flow cannot be saved yet (null: it can).</summary>

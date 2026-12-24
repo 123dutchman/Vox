@@ -78,7 +78,7 @@ public partial class OverlayWindow : Window
         MicButton.MouseLeftButtonDown += MicButton_Down;
         MicButton.MouseLeftButtonUp += MicButton_Up;
         ModeButton.Click += (_, _) => ShowModeMenu();
-        ProjectButton.Click += (_, _) => ShowProjectMenu();
+        ProjectButton.Click += (_, _) => ShowProjectChat?.Invoke();
         ResponseButton.Click += (_, _) => ShowResponseMenu();
         EyeButton.Click += (_, _) => ShowScreenMenu();
         _eyeFlashTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
@@ -508,7 +508,7 @@ public partial class OverlayWindow : Window
             menu.Items.Add(mi);
         }
         Add("Instellingen…", _openSettings);
-        if (_session.ProjectModeAvailable && _session.ProjectFolder is null) Add("Werken in een project…", () => _ = ChooseProjectAsync());
+        if (_settings.ProjectModeAvailable) Add("Chatvenster openen", () => ShowProjectChat?.Invoke());
         Add("Logmap openen", () => System.Diagnostics.Process.Start("explorer.exe", VoxLog.LogDir));
         Add("Geschiedenis wissen", () => { _history.Clear(); AnswerPanel.Visibility = Visibility.Collapsed; });
         Add("Overlay verbergen", Hide);
@@ -519,152 +519,20 @@ public partial class OverlayWindow : Window
 
     // ===================================================================== projectmodus
 
-    private void UpdateProjectVisual()
+    /// <summary>The button that opens the project chat window; the project itself is chosen there.</summary>
+    public void UpdateProjectVisual()
     {
         var folder = _session.ProjectFolder;
-        // Visible whenever the projectmodus can be used, also while it is off: then it opens the list of recent projects.
-        ProjectButton.Visibility = folder is not null || _settings.ProjectModeAvailable ? Visibility.Visible : Visibility.Collapsed;
-        ProjectButton.Opacity = folder is null ? 0.6 : 1;
-        ProjectLabel.Text = folder is null ? "Project" : Vox.Core.Claude.ClaudeProject.Name(folder);
+        ProjectButton.Visibility = _settings.ProjectModeAvailable ? Visibility.Visible : Visibility.Collapsed;
+        ProjectButton.Opacity = folder is null ? 0.7 : 1;
+        ProjectLabel.Text = folder is null ? "Chat" : Vox.Core.Claude.ClaudeProject.Name(folder);
         ProjectButton.ToolTip = folder is null
-            ? "Projectmodus uit. Klik om een project te kiezen; Vox onthoudt de projecten die je opende."
-            : "Claude werkt in " + folder;
+            ? "Chatvenster openen. Daar kies je een project waarin Claude werkt; zolang het dicht is, zit Vox in geen project."
+            : $"Claude werkt in {folder}.\nKlik om het chatvenster naar voren te halen; sluit het om uit het project te gaan.";
     }
 
-    private void ShowProjectMenu()
-    {
-        var menu = NewMenu(ProjectButton);
-        var current = _session.ProjectFolder;
-        void Add(string header, Action a)
-        {
-            var mi = new MenuItem { Header = header };
-            mi.Click += (_, _) => a();
-            menu.Items.Add(mi);
-        }
-        if (current is not null)
-        {
-            Add("Chatvenster tonen", () => ShowProjectChat?.Invoke());
-            Add("Nieuw gesprek in dit project", () => _ = NewProjectConversationAsync());
-            var conversations = new MenuItem { Header = "Gesprekken" };
-            ProjectConversationMenu.AddTo(conversations, _session, OnError, () => OnInfo("Terug in het eerdere gesprek; Claude gaat daar verder."));
-            conversations.Items.Add(new Separator());
-            var fromApp = new MenuItem { Header = "Uit Claude Code…" };
-            fromApp.Click += (_, _) => ShowProjectConversations?.Invoke();
-            conversations.Items.Add(fromApp);
-            menu.Items.Add(conversations);
-            var model = new MenuItem { Header = "Model: " + VoxSession.ModelLabel(_settings.ProjectModel) };
-            foreach (var m in Vox.Core.Claude.ClaudeChat.Models)
-            {
-                var id = m.Id;
-                model.Items.Add(Item(m.Label, id == _settings.ProjectModel, () => _ = SetProjectChoicesAsync(model: id)));
-            }
-            menu.Items.Add(model);
-            var effort = new MenuItem { Header = "Denkniveau: " + EffortLabel(_settings.ProjectEffort) };
-            foreach (var e in Vox.Core.Claude.ClaudeProject.Efforts)
-            {
-                var level = e;
-                effort.Items.Add(Item(EffortLabel(level), level == _settings.ProjectEffort, () => _ = SetProjectChoicesAsync(effort: level)));
-            }
-            menu.Items.Add(effort);
-            var scope = new MenuItem { Header = _settings.ProjectTestOwnWindowsOnly ? "Bedienen: alleen het project" : "Bedienen: hele computer" };
-            scope.Items.Add(Item("Alleen het project", _settings.ProjectTestOwnWindowsOnly, () => _ = SetProjectChoicesAsync(wholeComputer: false)));
-            scope.Items.Add(Item("De hele computer", !_settings.ProjectTestOwnWindowsOnly, () => _ = SetProjectChoicesAsync(wholeComputer: true)));
-            menu.Items.Add(scope);
-            var permission = new MenuItem { Header = _settings.ProjectAutoMode ? "Opdrachten: auto-modus" : "Opdrachten: toestemming vragen" };
-            permission.Items.Add(Item("Toestemming vragen", !_settings.ProjectAutoMode, () => _ = SetProjectChoicesAsync(auto: false)));
-            permission.Items.Add(Item("Auto-modus (versturen en weggooien bevestig je nog)", _settings.ProjectAutoMode, () => _ = SetProjectChoicesAsync(auto: true)));
-            menu.Items.Add(permission);
-            menu.Items.Add(new Separator());
-        }
-        var recent = Vox.Core.Claude.ClaudeProject.Recent();
-        if (recent.Count > 0) menu.Items.Add(new MenuItem { Header = "Recente projecten", IsEnabled = false });
-        foreach (var folder in recent)
-        {
-            var f = folder;
-            menu.Items.Add(Item(Vox.Core.Claude.ClaudeProject.Name(f) + "  —  " + f,
-                string.Equals(f, current, StringComparison.OrdinalIgnoreCase), () => _ = SetProjectAsync(f)));
-        }
-        Add("Andere map kiezen…", () => _ = ChooseProjectAsync());
-        var others = recent.Where(f => !string.Equals(f, current, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (others.Count > 0)
-        {
-            var forget = new MenuItem { Header = "Uit de lijst halen" };
-            foreach (var folder in others)
-            {
-                var f = folder;
-                var mi = new MenuItem { Header = Vox.Core.Claude.ClaudeProject.Name(f) + "  —  " + f };
-                mi.Click += (_, _) => Vox.Core.Claude.ClaudeProject.ForgetRecent(f);
-                forget.Items.Add(mi);
-            }
-            menu.Items.Add(forget);
-        }
-        if (current is not null)
-        {
-            menu.Items.Add(new Separator());
-            Add("Projectmodus uit", () => _ = SetProjectAsync(""));
-        }
-        menu.IsOpen = true;
-    }
-
-    private async Task ChooseProjectAsync()
-    {
-        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Kies de projectmap voor Claude" };
-        if (_session.ProjectFolder is { } current) dialog.InitialDirectory = current;
-        if (dialog.ShowDialog() == true) await SetProjectAsync(dialog.FolderName);
-    }
-
-    private async Task SetProjectAsync(string folder)
-    {
-        try { await _session.SetProjectFolderAsync(folder); }
-        catch (Exception ex) { OnError("Projectmap: " + ex.Message); return; }
-        _settings.ProjectFolder = _session.ProjectFolder ?? "";
-        _saveSettings();
-        UpdateProjectVisual();
-        ProjectChoicesChanged?.Invoke();
-        OnInfo(_session.ProjectFolder is { } f
-            ? $"Claude werkt nu in {Vox.Core.Claude.ClaudeProject.Name(f)}."
-              + (Vox.Core.Claude.ClaudeProject.Conversation(f, _settings.ClaudeAccount) is null ? "" : " Het vorige gesprek in dit project gaat verder.")
-            : "Projectmodus uit: Claude werkt weer zonder toegang tot je bestanden.");
-    }
-
-    /// <summary>Set by the app: shows the project chat window.</summary>
+    /// <summary>Set by the app: opens the project chat window, or brings it to the front.</summary>
     public Action? ShowProjectChat { get; set; }
-    /// <summary>Opens the project chat with the list of all conversations, also those of the user's own Claude Code.</summary>
-    public Action? ShowProjectConversations { get; set; }
-
-    /// <summary>Set by the app: the project (or its model, effort or scope) changed here.</summary>
-    public Action? ProjectChoicesChanged { get; set; }
-
-    internal static string EffortLabel(string effort) => effort switch
-    {
-        "low" => "laag",
-        "medium" => "gemiddeld",
-        "high" => "hoog",
-        "xhigh" => "zeer hoog",
-        _ => effort,
-    };
-
-    private async Task SetProjectChoicesAsync(string? model = null, string? effort = null, bool? wholeComputer = null, bool? auto = null)
-    {
-        // The session keeps its own copy of the settings: both change.
-        if (model is not null) _settings.ProjectModel = model;
-        if (effort is not null) _settings.ProjectEffort = effort;
-        if (wholeComputer is { } whole) _settings.ProjectTestOwnWindowsOnly = !whole;
-        if (auto is { } on) _settings.ProjectAutoMode = on;
-        _saveSettings();
-        try { await _session.SetProjectChoicesAsync(model, effort, wholeComputer, auto); }
-        catch (Exception ex) { OnError("Projectkeuze: " + ex.Message); return; }
-        ProjectChoicesChanged?.Invoke();
-        OnInfo($"Projectwerk: {VoxSession.ModelLabel(_settings.ProjectModel)}, denkniveau {EffortLabel(_settings.ProjectEffort)}, " +
-               (_settings.ProjectTestOwnWindowsOnly ? "alleen het project bedienen" : "hele computer bedienen") +
-               (_settings.ProjectAutoMode ? ", auto-modus aan." : "."));
-    }
-
-    private async Task NewProjectConversationAsync()
-    {
-        await _session.NewProjectConversationAsync();
-        OnInfo("Nieuw gesprek. Het vorige blijft bewaard: terug via Project → Gesprekken of de klok in het chatvenster.");
-    }
 
     private void ToggleHistory()
     {

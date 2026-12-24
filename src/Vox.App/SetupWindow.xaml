@@ -339,7 +339,7 @@
                             <CheckBox x:Name="ControlBox" Content="Vox mag programma's openen, klikken en typen" />
                             <CheckBox x:Name="ConfirmBox" Content="Eerst vragen bij versturen, opslaan, verwijderen, kopen en betalen" />
                             <TextBlock Style="{StaticResource CheckHint}" Text="Er verschijnt een venster: Enter bevestigt, Esc annuleert." />
-                            <CheckBox x:Name="MouseStopBox" Content="Stoppen zodra ik zelf duidelijk de muis beweeg" />
+                            <CheckBox x:Name="MouseStopBox" Content="Stoppen zodra ik zelf duidelijk de muis beweeg terwijl Vox de computer bedient" />
                         </StackPanel>
                     </Border>
                 </StackPanel>

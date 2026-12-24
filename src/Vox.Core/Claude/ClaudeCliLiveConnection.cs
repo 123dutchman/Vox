@@ -93,7 +93,7 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
         limit.CancelAfter(timeout);
         if (await ClaudeCli.SignInProblemAsync(_account, limit.Token).ConfigureAwait(false) is { } problem) throw new InvalidOperationException(problem);
         if (_project is not null && ClaudeProject.Problem(_project.Folder) is { } bad)
-            throw new InvalidOperationException($"De projectmap {_project.Folder} kan niet: {bad} Kies een andere map in de instellingen of zet de projectmodus uit.");
+            throw new InvalidOperationException($"De projectmap {_project.Folder} kan niet: {bad} Kies in het chatvenster een andere map, of sluit het om zonder project te werken.");
         _instruction = config.SystemInstruction ?? "";
         _auto = _project is { Auto: true };
         _webSearch = config.WebSearch;
@@ -146,7 +146,7 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
     private void StartCli()
     {
         _restart = false;
-        _system = _instruction + "\n\n" + Guide + (_project is null ? "" : "\n\n" + ClaudeProject.Guide(_project.Folder, _project.WholeComputer, _auto));
+        _system = _instruction + "\n\n" + Guide + (_project is null ? "" : "\n\n" + ClaudeProject.Guide(_project.Folder, _project.WholeComputer, _auto, _project.Screen));
         ClaudeCli cli;
         if (_project is null) cli = ClaudeCli.Start(ModelId, _system, _mcp!, _webSearch, _account);
         else
@@ -175,8 +175,12 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
     public void SendText(string text, bool useClientContent = false)
     {
         // Vox's own messages ("[Controle door Vox] ...") are not requests of the user.
-        if (!text.StartsWith('[')) Remember("Gebruiker", text);
-        if (!text.StartsWith('[')) _transcript?.UserSaid(text);
+        bool ours = VoxMessages.IsOurs(text);
+        if (!ours) Remember("Gebruiker", text);
+        // The id under which the request is kept: the chat window can go back to it.
+        string? uuid = _transcript is null || ours ? null : Guid.NewGuid().ToString();
+        if (uuid is not null) _transcript!.UserSaid(text, uuid);
+        else if (ours) _transcript?.VoxSaid(text);
         var content = new JsonArray();
         lock (_sync)
         {
@@ -185,7 +189,7 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
         }
         if (_transcript?.TakeUndoNote() is { } undone) content.Add(ClaudeCli.Text(undone));
         content.Add(ClaudeCli.Text(text));
-        Submit(content);
+        Submit(content, uuid);
     }
 
     public void SendAudio(ReadOnlySpan<byte> pcm16k) => _vad.Push(pcm16k, this);
@@ -208,7 +212,7 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
         Emit(new TurnCompleteEvent());
     }
 
-    private void Submit(JsonArray content)
+    private void Submit(JsonArray content, string? uuid = null)
     {
         if (_disposed) return;
         bool idle;
@@ -222,7 +226,7 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
         }
         lock (_sync) _turns++;
         _lastUse = DateTime.UtcNow;
-        try { _cli!.Send(content); }
+        try { _cli!.Send(content, uuid); }
         catch (Exception ex)
         {
             lock (_sync) _turns = Math.Max(0, _turns - 1);
@@ -408,7 +412,7 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
                     catch (Exception ex) { VoxLog.Write("Toestemming vragen mislukt: " + ex.Message); yes = false; }
                     finally { cancelled = cts.IsCancellationRequested && !_questions.ContainsKey(requestId); _questions.TryRemove(requestId, out _); }
                     VoxLog.Write($"Claude (project): {ask.Action.Title} {ask.Action.What} → {(cancelled ? "vraag vervallen" : yes ? "ja" : "nee")}");
-                    _transcript?.Note($"{ask.Action.Title} {ask.Action.What} → {(cancelled ? "vraag vervallen" : yes ? "toegestaan" : "geweigerd")}");
+                    _transcript?.Note($"{ask.Action.Title} {ask.Action.What} → {(cancelled ? "vraag vervallen" : yes ? "toegestaan" : "geweigerd")}", aboutStep: true);
                     if (cancelled) return; // the CLI withdrew the question: no answer
                     response = ClaudePermissions.Response(yes, input, ClaudePermissions.Refused);
                 }
