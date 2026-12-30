@@ -211,6 +211,9 @@ public sealed class VoxSettings
     /// <summary>The flows panel of the project chat window (on the right) is unfolded.</summary>
     public bool ProjectFlowsOpen { get; set; }
 
+    /// <summary>The plan panel of the project chat window (right of the flows) is unfolded.</summary>
+    public bool ProjectPlanOpen { get; set; }
+
     /// <summary>The panel with all conversations (on the left of the project chat) is unfolded.</summary>
     public bool ProjectConversationsOpen { get; set; }
 

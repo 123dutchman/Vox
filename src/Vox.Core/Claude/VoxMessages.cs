@@ -9,6 +9,8 @@ public static class VoxMessages
     public const string CheckPrefix = "[Controle door Vox, niet van de gebruiker] ";
     public const string NotePrefix = "[Vox, niet van de gebruiker] ";
     public const string ConfirmedPrefix = NotePrefix + "De gebruiker heeft in de bevestigingspopup ja gezegd; uitgevoerd: ";
+    /// <summary>The user changed the plan while Claude works; the first line says what.</summary>
+    public const string PlanPrefix = NotePrefix + "De gebruiker heeft het plan aangepast: ";
     public const string ResultMark = " Resultaat: ";
 
     public const string CheckLine = "Scherm nog een keer gecontroleerd";
@@ -28,6 +30,7 @@ public static class VoxMessages
     public static string Line(string text)
     {
         if (IsCheck(text)) return CheckLine;
+        if (text.StartsWith(PlanPrefix, StringComparison.Ordinal)) return "Je hebt het plan aangepast: " + text[PlanPrefix.Length..].Split('\n')[0].Trim();
         if (!text.StartsWith(ConfirmedPrefix, StringComparison.Ordinal)) return text[NotePrefix.TrimEnd().Length..].Trim();
         var done = text[ConfirmedPrefix.Length..];
         int end = done.IndexOf(ResultMark, StringComparison.Ordinal);

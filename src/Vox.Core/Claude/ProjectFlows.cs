@@ -50,12 +50,14 @@ public static class ProjectFlows
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     /// <summary>The file of one project: its name plus a hash of the full path, so two folders "app" stay apart.</summary>
-    internal static string FileOf(string folder)
+    internal static string FileOf(string folder) => Path.Combine(StoreDir, StoreName(folder));
+
+    internal static string StoreName(string folder)
     {
         folder = ClaudeProject.Normalize(folder);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(folder.ToLowerInvariant())))[..10].ToLowerInvariant();
         var name = new string(ClaudeProject.Name(folder).Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '-').ToArray());
-        return Path.Combine(StoreDir, $"{name}-{hash}.json");
+        return $"{name}-{hash}.json";
     }
 
     public static List<ProjectFlow> Load(string folder)

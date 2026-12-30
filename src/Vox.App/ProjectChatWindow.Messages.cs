@@ -23,7 +23,7 @@ public partial class ProjectChatWindow
         var bubble = new Border
         {
             Background = UserBg, CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 9, 14, 10), Margin = new Thickness(48, 0, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Right, Child = Selectable(e.Text), ToolTip = e.Detail,
+            HorizontalAlignment = HorizontalAlignment.Right, Child = RequestBody(e), ToolTip = e.Detail,
         };
         var root = new StackPanel { Background = Brushes.Transparent, Margin = new Thickness(0, 16, 0, 2) };
         root.Children.Add(bubble);
@@ -34,7 +34,7 @@ public partial class ProjectChatWindow
             // A test flow is a long request made by Vox: change the flow itself instead.
             if (e.Detail is null) actions.Children.Add(Action(IconEdit, "Bericht bewerken en opnieuw versturen", _ => OpenEdit(e, root, bubble, actions)));
         }
-        actions.Children.Add(CopyAction(e.Text));
+        actions.Children.Add(e.Text.Length == 0 && e.Images.Count > 0 ? CopyAction(() => Task.FromResult(CopyPicture(e.Images[0]))) : CopyAction(e.Text));
         return root;
     }
 
@@ -70,9 +70,11 @@ public partial class ProjectChatWindow
         return button;
     }
 
-    private Button CopyAction(string text) => Action(IconCopy, "Kopiëren", async b =>
+    private Button CopyAction(string text) => CopyAction(() => CopyAsync(text));
+
+    private Button CopyAction(Func<Task<bool>> copy) => Action(IconCopy, "Kopiëren", async b =>
     {
-        if (!await CopyAsync(text)) { Notice("Kopiëren lukte niet: een ander programma houdt het klembord bezet. Probeer het nog eens."); return; }
+        if (!await copy()) { Notice("Kopiëren lukte niet: een ander programma houdt het klembord bezet. Probeer het nog eens."); return; }
         b.Content = IconDone;
         await Task.Delay(1500);
         b.Content = IconCopy;
@@ -96,13 +98,23 @@ public partial class ProjectChatWindow
         if (_live.Busy) { Notice(BusyNotice); return; }
         var box = new TextBox { Text = e.Text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontSize = TextSize };
         System.Windows.Automation.AutomationProperties.SetName(box, "Bericht bewerken");
-        var send = OpenPanel(e, root, bubble, actions, box, "Het gesprek gaat vanaf dit bericht opnieuw verder. Zoals het nu is, blijft het bewaard bij de gesprekken.", "Versturen",
+        var tray = new ImageTray();
+        Prepare(tray, box);
+        tray.Set(e.Images);
+        var editor = new StackPanel();
+        editor.Children.Add(tray);
+        editor.Children.Add(box);
+        var send = OpenPanel(e, root, bubble, actions, editor, "Het gesprek gaat vanaf dit bericht opnieuw verder. Zoals het nu is, blijft het bewaard bij de gesprekken.", "Versturen",
             async files =>
             {
                 var text = box.Text.Trim();
-                if (text.Length > 0 && await RewindAsync(e, files)) await SendToClaudeAsync(text);
+                var images = tray.Images.ToList();
+                if (text.Length + images.Count > 0 && await RewindAsync(e, files)) await SendToClaudeAsync(text, images);
             });
-        box.TextChanged += (_, _) => send.IsEnabled = box.Text.Trim().Length > 0;
+        _editing = (editor, tray);
+        void CanSend() => send.IsEnabled = box.Text.Trim().Length + tray.Images.Count > 0;
+        box.TextChanged += (_, _) => CanSend();
+        tray.Changed += CanSend;
         box.PreviewKeyDown += (_, k) =>
         {
             if (k.Key != Key.Enter || (Keyboard.Modifiers & ModifierKeys.Shift) != 0) return;
@@ -122,14 +134,14 @@ public partial class ProjectChatWindow
             {
                 if (!await RewindAsync(e, files)) return;
                 // The request is ready to be sent again, unless the user was typing something else.
-                if (e.Detail is null && InputBox.Text.Trim().Length == 0) InputBox.Text = e.Text;
+                if (e.Detail is null && InputBox.Text.Trim().Length == 0 && Tray.Images.Count == 0) { InputBox.Text = e.Text; Tray.Set(e.Images); }
                 InputBox.Focus();
                 InputBox.CaretIndex = InputBox.Text.Length;
             });
     }
 
     /// <summary>The panel under (or, with a box, in place of) a request, with the choice to put files back too.</summary>
-    private Button OpenPanel(ProjectEntry e, StackPanel root, Border bubble, StackPanel actions, TextBox? box, string explain, string label, Func<bool, Task> go)
+    private Button OpenPanel(ProjectEntry e, StackPanel root, Border bubble, StackPanel actions, FrameworkElement? box, string explain, string label, Func<bool, Task> go)
     {
         _closePanel?.Invoke(); // one at a time
         var changed = _live.ChangedSince(e);
@@ -166,6 +178,7 @@ public partial class ProjectChatWindow
             root.Children.Remove(panel);
             bubble.Visibility = actions.Visibility = Visibility.Visible;
             _closePanel = null;
+            _editing = null;
         }
         _closePanel = Close;
         cancel.Click += (_, _) => Close();

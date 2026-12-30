@@ -10,6 +10,7 @@ namespace Vox.App;
 /// The confirmation popup before an important step (sending, saving, deleting, buying). It never takes the focus away
 /// from the user's program; Enter and Esc reach it anyway through a keyboard hook that is only installed while it is
 /// open, and swallowed so the program underneath does not get them. Keys sent by software (Vox itself) never count.
+/// A question that comes while the user is busy elsewhere (<see cref="ConfirmPrompt.Keys"/> off) only takes the buttons.
 /// </summary>
 public partial class ConfirmWindow : Window
 {
@@ -20,6 +21,7 @@ public partial class ConfirmWindow : Window
     private IntPtr _hwnd;
     private DateTime _expiresUtc;
     private bool _open;
+    private bool _keys = true; // this question can be answered with Enter and Esc
     private int _swallowUp; // the key-up of the Enter/Esc that answered is swallowed too
 
     public ConfirmWindow(Action<bool> answer)
@@ -49,12 +51,16 @@ public partial class ConfirmWindow : Window
         TitleText.Text = prompt.Title;
         WhatText.Text = "Vox wil: " + prompt.What + ".";
         VoiceText.Visibility = prompt.Voice ? Visibility.Visible : Visibility.Collapsed;
+        YesText.Text = prompt.Yes;
+        NoText.Text = prompt.No;
+        YesKey.Visibility = NoKey.Visibility = prompt.Keys ? Visibility.Visible : Visibility.Collapsed;
+        _keys = prompt.Keys;
         _expiresUtc = prompt.ExpiresUtc;
         UpdateCountdown();
         _open = true;
         if (!IsVisible) Show();
         Reposition();
-        InstallHook();
+        if (_keys) InstallHook();
         _countdown.Start();
         System.Media.SystemSounds.Asterisk.Play();
     }
@@ -139,7 +145,7 @@ public partial class ConfirmWindow : Window
                 // Ctrl+Alt+Esc is the emergency stop, Ctrl+Enter or Alt+Enter mean something else: leave those alone.
                 bool modifier = Native.IsDown(Native.VK_CONTROL) || Native.IsDown(Native.VK_MENU)
                                 || Native.IsDown(Native.VK_LWIN) || Native.IsDown(Native.VK_RWIN);
-                if (down && _open && !modifier)
+                if (down && _open && _keys && !modifier)
                 {
                     _swallowUp = k.vkCode;
                     bool yes = k.vkCode == VK_RETURN;

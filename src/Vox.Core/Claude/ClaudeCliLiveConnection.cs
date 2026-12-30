@@ -64,6 +64,8 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
     private bool _restart; // the CLI turned out to have no auto mode: the next request starts it with the ordinary rules
     private TaskCompletionSource<string?>? _modeAnswer; // null = the CLI has the mode, else why not
     private string _instruction = "";
+    private readonly PlanSync? _plan;
+    private volatile bool _planFresh; // Claude may not know the plan: the next request tells it
     private string? _copy; // the copy this conversation was continued from, to delete once the CLI has its own
 
     /// <summary>Projectmodus: the folder Claude works in (null: shielded).</summary>
@@ -75,8 +77,9 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
     /// <param name="project">Projectmodus: Claude works as Claude Code in this folder (null: shielded, as before).</param>
     /// <param name="ask">Projectmodus: asks the user in the confirmation popup (true = yes); null refuses what the CLI asks.</param>
     public ClaudeCliLiveConnection(string? model, Func<bool> speak, string? account = null, ClaudeProjectOptions? project = null,
-        Func<ImportantAction, CancellationToken, Task<bool>>? ask = null, ProjectTranscript? transcript = null)
+        Func<ImportantAction, CancellationToken, Task<bool>>? ask = null, ProjectTranscript? transcript = null, PlanSync? plan = null)
     {
+        _plan = project is null ? null : plan;
         _account = account;
         _project = project;
         _ask = ask;
@@ -162,6 +165,7 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
         cli.Exited += err => OnExited(cli, err);
         _cli = cli;
         _contextTokens = 0;
+        _planFresh = true;
     }
 
     // ================================================================== input
@@ -172,14 +176,17 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
         lock (_sync) _image = copy;
     }
 
-    public void SendText(string text, bool useClientContent = false)
+    public void SendText(string text, bool useClientContent = false) => SendRequest(text, []);
+
+    /// <summary>A request with the images the user added; the text may be empty then.</summary>
+    public void SendRequest(string text, IReadOnlyList<AttachedImage> images)
     {
         // Vox's own messages ("[Controle door Vox] ...") are not requests of the user.
         bool ours = VoxMessages.IsOurs(text);
-        if (!ours) Remember("Gebruiker", text);
+        if (!ours) Remember("Gebruiker", images.Count == 0 ? text : $"{text} [{AttachedImage.Label(images.Count).ToLowerInvariant()} bijgevoegd]".Trim());
         // The id under which the request is kept: the chat window can go back to it.
         string? uuid = _transcript is null || ours ? null : Guid.NewGuid().ToString();
-        if (uuid is not null) _transcript!.UserSaid(text, uuid);
+        if (uuid is not null) _transcript!.UserSaid(text, uuid, images);
         else if (ours) _transcript?.VoxSaid(text);
         var content = new JsonArray();
         lock (_sync)
@@ -188,7 +195,19 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
             _image = null;
         }
         if (_transcript?.TakeUndoNote() is { } undone) content.Add(ClaudeCli.Text(undone));
-        content.Add(ClaudeCli.Text(text));
+        if (!ours && _plan is not null)
+        {
+            var plan = _plan.ForRequest(_planFresh);
+            _planFresh = false;
+            if (plan is not null) content.Add(ClaudeCli.Text($"<system-reminder>{plan}</system-reminder>"));
+        }
+        if (images.Count > 0)
+        {
+            content.Add(ClaudeCli.Text(AttachedImage.Note(images.Count)));
+            foreach (var image in images) content.Add(image.Block());
+            VoxLog.Write($"Vraag met {images.Count} afbeelding(en), {images.Sum(i => i.Data.Length) / 1024} KB");
+        }
+        if (text.Length > 0) content.Add(ClaudeCli.Text(text));
         Submit(content, uuid);
     }
 
@@ -308,6 +327,9 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
                     _conversation = session;
                     _transcript?.SetConversation(session);
                 }
+                break;
+            case "system" when (string?)ev["subtype"] == "compact_boundary":
+                _planFresh = true;
                 break;
             case "control_request" when _project is not null && IsQuestion(ev):
                 _ = AnswerQuestionAsync(cli, ev);

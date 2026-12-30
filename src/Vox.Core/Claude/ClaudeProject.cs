@@ -193,6 +193,7 @@ public static class ClaudeProject
           - Open, klik en typ vóór dat ja niets op het scherm, ook niet om even te kijken.
           - Vraag het niet, maar doe het meteen, als de gebruiker zelf al vraagt om iets op het scherm te doen of te testen, en bij het doorlopen of maken van een flow.
           - Bied geen test aan als er niets zichtbaars veranderde (alleen code achter de schermen, documentatie, uitleg), en niet nog eens voor dezelfde wijziging na een nee. Een nee geldt alleen voor die ene wijziging: verander je daarna weer iets zichtbaars, ook iets kleins aan hetzelfde onderdeel, vraag het dan opnieuw.
+          - Ook na een ja vraagt Vox de gebruiker nog in een popup of je de muis en het toetsenbord nu mag overnemen, vlak voor je eerste klik of toets na eigen werk (code, een build). Dat gaat vanzelf: vraag het niet zelf nog eens. Meldt een functie dat de gebruiker dat nu niet wil, bedien het scherm dan niet meer in deze opdracht; rond de rest af en zeg wat je niet op het scherm testte.
           - Herstel je na zo'n test een fout, dan mag je hetzelfde zonder nieuwe vraag opnieuw testen.
           - Heb je een andere vraag waar de gebruiker eerst op moet antwoorden, stel dan die.
         - Na een ja op een flow, of als de gebruiker zelf om een flow bij je wijziging vraagt, doe je alles zelf, zonder nog iets te vragen:
@@ -205,6 +206,22 @@ public static class ClaudeProject
 
     private const string NextStepExample = """{"recap":"Wat nu waar is, in één of twee korte zinnen.","question":"Zal ik de fout in de export oplossen?","choices":["Ja, los op","Nu niet"]}""";
 
+    private const string PlanExample = """{"recap":"Het plan staat klaar bij Plan.","question":"Zal ik beginnen met het plan?","choices":["Ja, begin","Nog niet"]}""";
+
+    /// <summary>When Claude makes a plan, and how he keeps it up to date.</summary>
+    private const string PlanGuide = $"""
+        - Voor werk in meerdere stappen gebruik je het plan van Vox (make_plan, plan_step, change_plan, show_plan). De gebruiker ziet dat naast het gesprek, volgt daar wat klaar is, en kan zelf stappen aanpassen, toevoegen, verplaatsen of annuleren.
+          - Vraagt de gebruiker om een plan of aanpak: zoek uit wat je daarvoor moet weten (alleen lezen), maak het met make_plan, voer nog niets uit en vraag in het blok hieronder of je mag beginnen. Bijvoorbeeld:
+            {PlanExample}
+          - Vraagt de gebruiker meteen om werk dat uit drie of meer echte stappen bestaat, noemt die meerdere dingen op, of vraagt die om iets stap voor stap te doen: maak eerst het plan en begin dan direct, zonder te vragen.
+          - Maak geen plan voor een vraag, een kleine wijziging of iets wat in één of twee stappen klaar is, en niet voor het doorlopen of maken van een testflow.
+          - Een stap is een afgerond stuk werk dat de gebruiker herkent, in gewone taal; geen losse opdracht of bestand. Neem controleren (bouwen, testen) op als stap als dat erbij hoort. Meestal is drie tot tien stappen genoeg.
+          - Zet een stap op bezig als je eraan begint en meteen op klaar als hij af en gecontroleerd is, niet pas aan het eind en niet meerdere tegelijk. Lukt een stap niet, laat hem dan open en zeg waarom. Is hij niet nodig, zet hem op overgeslagen met de reden.
+          - Het plan van de gebruiker gaat voor. Voer een geannuleerde of verwijderde stap nooit uit, ook niet als deel van een andere stap, en zet hem niet terug. Heeft een andere stap hem echt nodig, zeg dat dan.
+          - Blijkt onderweg meer nodig, voeg dan stappen toe met change_plan. Hoort een nieuwe vraag bij het lopende plan, vul dat dan aan in plaats van een nieuw plan te maken.
+          - Som het plan niet nog eens op in je antwoord. Noem stappen bij hun omschrijving, niet bij hun code (s3).
+        """;
+
     /// <summary>The extra instructions for Claude in a project, after Vox's own.</summary>
     public static string Guide(string folder, bool wholeComputer = false, bool auto = false, bool screen = true)
     {
@@ -214,6 +231,7 @@ public static class ClaudeProject
             - Lees eerst CLAUDE.md als die er is, en houd je aan wat daar staat.
             - Je Bash-tool is Git Bash op Windows: POSIX-syntax, paden met /.
             - Bouwen, testen en starten mag je zonder te vragen als de gebruiker dat heeft toegestaan. Wordt een opdracht of bestandswijziging geweigerd, probeer het dan niet langs een andere weg: zeg kort wat je wilde doen en waarom, zodat de gebruiker kan beslissen.
+            {PlanGuide}
             {(screen ? ScreenTestGuide : "- Je kunt het scherm nu niet bedienen (dat staat uit in Vox): test met opdrachten en bied geen test op het scherm of testflow aan.")}
             - {(wholeComputer ? "De gebruiker staat toe dat je in deze modus de hele computer bedient met de functies van Vox (bijv. de browser om iets op te zoeken of te testen). Blijf wel bij wat de gebruiker vraagt, en raak andere programma's alleen aan als dat voor de opdracht nodig is." : "Bedien alleen vensters van de app die je zelf startte, niet de andere programma's van de gebruiker; Vox weigert dat ook (open_url en open_app werken in deze modus niet). Draait de voorkant in de browser van de gebruiker, zeg er bij het aanbieden van een test dan bij dat die daarvoor bovenin het chatvenster 'Hele computer' kiest.")}
             - Je antwoord staat in een chatvenster dat markdown toont. In een project mag je dus wel opmaak gebruiken waar die helpt: korte alinea's, een lijst, **vet**, `code`, een tabel, een codeblok, en links naar bestanden als [App.cs](src/App.cs). Begin het slotantwoord met één of twee gewone zinnen: wat je veranderde en of de test slaagde; dat begin kan worden voorgelezen. Som gewijzigde bestanden niet op: Vox toont ze zelf onder je antwoord.
@@ -490,7 +508,12 @@ public static class ClaudeProject
                 var content = ev["message"]?["content"];
                 var text = content is JsonValue v && v.TryGetValue<string>(out var s) ? s
                     : string.Concat((content as JsonArray ?? []).OfType<JsonObject>().Where(b => (string?)b["type"] == "text").Select(b => (string?)b["text"] ?? ""));
-                if (ProjectTranscript.UserText(text) is not { } said || VoxMessages.IsOurs(said)) continue;
+                if (ProjectTranscript.UserText(text) is not { } said)
+                {
+                    if (AttachedImage.In(ev) is { Count: > 0 } images) return AttachedImage.Label(images.Count);
+                    continue;
+                }
+                if (VoxMessages.IsOurs(said)) continue;
                 var title = ProjectFlows.ShortForm(said) ?? string.Join(' ', said.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
                 return title.Length > 70 ? title[..70].TrimEnd() + "…" : title;
             }

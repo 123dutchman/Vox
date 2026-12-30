@@ -8,7 +8,7 @@ using Vox.Shared;
 namespace Vox.App;
 
 /// <summary>
-/// Choosing the project, and the two panels beside the chat: all conversations on the left, the flows on the right. The
+/// Choosing the project, and the panels beside the chat: all conversations on the left, the plan and the flows on the right. The
 /// chat itself stays where it is when a panel unfolds.
 /// </summary>
 public partial class ProjectChatWindow
@@ -27,8 +27,12 @@ public partial class ProjectChatWindow
     /// <summary>A narrow chat keeps the icons and drops the words.</summary>
     private void FitTitleBar()
     {
-        ConversationsLabel.Visibility = ChatArea.ActualWidth >= 600 ? Visibility.Visible : Visibility.Collapsed;
-        FlowsLabel.Visibility = ChatArea.ActualWidth >= 480 ? Visibility.Visible : Visibility.Collapsed;
+        double width = ChatArea.ActualWidth;
+        ConversationsLabel.Visibility = width >= 680 ? Visibility.Visible : Visibility.Collapsed;
+        FlowsLabel.Visibility = width >= 580 ? Visibility.Visible : Visibility.Collapsed;
+        // How far the plan is says more than its name.
+        PlanLabel.Text = string.Join(' ', new[] { width >= 520 ? "Plan" : null, width >= 470 ? PlanPanel.Progress : null }.OfType<string>());
+        PlanLabel.Visibility = PlanLabel.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>The name of the project, or the choice of one with everything else out of use.</summary>
@@ -44,7 +48,7 @@ public partial class ProjectChatWindow
         EmptyText.Visibility = chosen && EntriesPanel.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ChooseView.Visibility = chosen ? Visibility.Collapsed : Visibility.Visible;
         Scroll.Visibility = chosen ? Visibility.Visible : Visibility.Collapsed;
-        InputBox.IsEnabled = SendButton.IsEnabled = NewButton.IsEnabled = FlowsButton.IsEnabled = chosen;
+        InputBox.IsEnabled = SendButton.IsEnabled = NewButton.IsEnabled = PlanButton.IsEnabled = FlowsButton.IsEnabled = chosen;
         if (!chosen) BuildChoice();
     }
 
@@ -130,42 +134,63 @@ public partial class ProjectChatWindow
 
     // ================================================================== the panels on both sides
 
-    private const double ConversationsWidth = 300, FlowsWidth = 360, ChatMinWidth = 380;
+    private const double ConversationsWidth = 300, PlanWidth = 340, FlowsWidth = 360, ChatMinWidth = 440;
 
-    private double SidesWidth => (_settings.ProjectConversationsOpen ? ConversationsWidth : 0) + (_settings.ProjectFlowsOpen ? FlowsWidth : 0);
+    private enum Side { Conversations, Plan, Flows }
+
+    private static double WidthOf(Side side) => side switch { Side.Conversations => ConversationsWidth, Side.Plan => PlanWidth, _ => FlowsWidth };
+
+    private bool IsOpen(Side side) => side switch { Side.Conversations => _settings.ProjectConversationsOpen, Side.Plan => _settings.ProjectPlanOpen, _ => _settings.ProjectFlowsOpen };
+
+    private double SidesWidth => Enum.GetValues<Side>().Where(IsOpen).Sum(WidthOf);
 
     private void AttachSides()
     {
-        FlowsPanel.CollapseRequested += () => SetSideOpen(left: false, open: false);
-        FlowsButton.Click += (_, _) => SetSideOpen(left: false, !_settings.ProjectFlowsOpen);
-        ConversationsPanel.Closed += () => SetSideOpen(left: true, open: false);
-        ConversationsButton.Click += (_, _) => SetSideOpen(left: true, !_settings.ProjectConversationsOpen);
+        PlanPanel.CollapseRequested += () => SetSideOpen(Side.Plan, open: false);
+        PlanPanel.ProgressChanged += FitTitleBar;
+        PlanButton.Click += (_, _) => SetSideOpen(Side.Plan, !IsOpen(Side.Plan));
+        FlowsPanel.CollapseRequested += () => SetSideOpen(Side.Flows, open: false);
+        FlowsButton.Click += (_, _) => SetSideOpen(Side.Flows, !IsOpen(Side.Flows));
+        ConversationsPanel.Closed += () => SetSideOpen(Side.Conversations, open: false);
+        ConversationsButton.Click += (_, _) => SetSideOpen(Side.Conversations, !IsOpen(Side.Conversations));
         _conversationsTimer.Tick += (_, _) => { _conversationsTimer.Stop(); _ = LoadConversationsAsync(); };
         RefreshConversations();
     }
 
     private void ShowSides()
     {
-        bool conversations = _settings.ProjectConversationsOpen, flows = _settings.ProjectFlowsOpen;
-        ConversationsColumn.Width = new GridLength(conversations ? ConversationsWidth : 0);
-        ConversationsBorder.Visibility = conversations ? Visibility.Visible : Visibility.Collapsed;
-        FlowsColumn.Width = new GridLength(flows ? FlowsWidth : 0);
-        FlowsBorder.Visibility = flows ? Visibility.Visible : Visibility.Collapsed;
+        void Show(Side side, ColumnDefinition column, Border border)
+        {
+            column.Width = new GridLength(IsOpen(side) ? WidthOf(side) : 0);
+            border.Visibility = IsOpen(side) ? Visibility.Visible : Visibility.Collapsed;
+        }
+        Show(Side.Conversations, ConversationsColumn, ConversationsBorder);
+        Show(Side.Plan, PlanColumn, PlanBorder);
+        Show(Side.Flows, FlowsColumn, FlowsBorder);
         MinWidth = ChatMinWidth + SidesWidth;
     }
 
-    private void SetSideOpen(bool left, bool open)
+    private void SetSideOpen(Side side, bool open)
     {
-        if (open == (left ? _settings.ProjectConversationsOpen : _settings.ProjectFlowsOpen)) return;
-        double panel = left ? ConversationsWidth : FlowsWidth, width = Width, x = Left;
-        if (left) _settings.ProjectConversationsOpen = open; else _settings.ProjectFlowsOpen = open;
+        if (open == IsOpen(side)) return;
         // On the main screen the window stays inside the work area; elsewhere inside all screens together.
         var area = SystemParameters.WorkArea;
-        if (!area.Contains(new Point(x + width / 2, Math.Clamp(Top + 20, area.Top, area.Bottom))))
+        if (!area.Contains(new Point(Left + Width / 2, Math.Clamp(Top + 20, area.Top, area.Bottom))))
             area = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        // No room for all of them: the others make way, the one on the same side first.
+        if (open)
+            foreach (var other in (Side[])[Side.Flows, Side.Plan, Side.Conversations])
+                if (other != side && IsOpen(other) && ChatMinWidth + SidesWidth + WidthOf(side) > area.Width) SetSideOpen(other, open: false);
+        double panel = WidthOf(side), width = Width, x = Left;
+        switch (side)
+        {
+            case Side.Conversations: _settings.ProjectConversationsOpen = open; break;
+            case Side.Plan: _settings.ProjectPlanOpen = open; break;
+            default: _settings.ProjectFlowsOpen = open; break;
+        }
         double min = ChatMinWidth + SidesWidth;
         double wide = Math.Max(min, open ? Math.Min(width + panel, area.Width) : width - panel);
-        if (left) x += open ? -panel : panel;
+        if (side == Side.Conversations) x += open ? -panel : panel;
         if (open) x = Math.Max(area.Left, Math.Min(x, area.Right - wide)); // no room on that side: it grows to the other
         if (!open) Width = wide; // the smallest width goes up before, and down after, the width itself
         ShowSides();
@@ -173,7 +198,7 @@ public partial class ProjectChatWindow
         Left = x;
         _saveSettings();
         RememberBounds();
-        if (left && open) { ConversationsPanel.FocusSearch(); RefreshConversations(); }
+        if (side == Side.Conversations && open) { ConversationsPanel.FocusSearch(); RefreshConversations(); }
     }
 
     // ================================================================== the list of conversations

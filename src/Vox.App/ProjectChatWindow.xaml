@@ -8,8 +8,9 @@
         Background="Transparent"
         ResizeMode="CanResizeWithGrip"
         ShowActivated="False"
+        AllowDrop="True"
         ShowInTaskbar="True"
-        Width="560" Height="760" MinWidth="380" MinHeight="320"
+        Width="560" Height="760" MinWidth="440" MinHeight="320"
         UseLayoutRounding="True"
         FontFamily="Segoe UI Variable Text, Segoe UI"
         FontSize="14.5"
@@ -50,14 +51,19 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="ConversationsColumn" Width="0" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="PlanColumn" Width="0" />
                 <ColumnDefinition x:Name="FlowsColumn" Width="0" />
             </Grid.ColumnDefinitions>
             <!-- All conversations: unfolds to the left of the chat. -->
             <Border x:Name="ConversationsBorder" Grid.Column="0" BorderBrush="#30FFFFFF" BorderThickness="0,0,1,0" Visibility="Collapsed">
                 <local:ProjectConversationsPanel x:Name="ConversationsPanel" />
             </Border>
+            <!-- The plan: unfolds to the right of the chat, before the flows. -->
+            <Border x:Name="PlanBorder" Grid.Column="2" BorderBrush="#30FFFFFF" BorderThickness="1,0,0,0" Visibility="Collapsed">
+                <local:ProjectPlanPanel x:Name="PlanPanel" />
+            </Border>
             <!-- Flows: unfolds to the right of the chat. -->
-            <Border x:Name="FlowsBorder" Grid.Column="2" BorderBrush="#30FFFFFF" BorderThickness="1,0,0,0" Visibility="Collapsed">
+            <Border x:Name="FlowsBorder" Grid.Column="3" BorderBrush="#30FFFFFF" BorderThickness="1,0,0,0" Visibility="Collapsed">
                 <local:ProjectFlowsPanel x:Name="FlowsPanel" />
             </Border>
         <Grid x:Name="ChatArea" Grid.Column="1">
@@ -96,6 +102,12 @@
                     <TextBlock x:Name="ConversationTitle" Margin="10,2,0,0" FontSize="13" Foreground="{StaticResource SubtleText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 </DockPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button x:Name="PlanButton" Style="{StaticResource ChatButton}" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip="Plan: de stappen die Claude doorloopt; je kunt ze aanpassen en annuleren">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FD;" FontSize="12" Margin="0,1,0,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PlanLabel" Text="Plan" Margin="6,0,0,0" />
+                        </StackPanel>
+                    </Button>
                     <Button x:Name="FlowsButton" Style="{StaticResource ChatButton}" Margin="0,0,6,0" VerticalAlignment="Center" ToolTip="Flows: happy en unhappy flows die Claude in je app doorloopt">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE9D5;" FontSize="11" Margin="0,1,0,0" VerticalAlignment="Center" />
@@ -152,6 +164,17 @@
             <ScrollViewer x:Name="Scroll" Grid.Row="3" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel x:Name="EntriesPanel" Margin="18,4,18,14" />
             </ScrollViewer>
+            <!-- Next to selected text. Without a background the canvas lets every click through to the conversation. -->
+            <Canvas x:Name="QuoteLayer" Grid.Row="3" Margin="0,8,0,0" ClipToBounds="True">
+                <Border x:Name="QuoteBar" Background="#2B2D36" BorderBrush="#50FFFFFF" BorderThickness="1" CornerRadius="8" Padding="2" Visibility="Collapsed">
+                    <Button x:Name="QuoteButton" Style="{StaticResource ChatButton}" Focusable="False" ToolTip="Zet de geselecteerde tekst als citaat in je bericht">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE9B2;" FontSize="12" Margin="0,1,0,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Citeren" FontSize="13" Margin="6,0,0,0" />
+                        </StackPanel>
+                    </Button>
+                </Border>
+            </Canvas>
             <TextBlock x:Name="EmptyText" Grid.Row="3" Margin="24" TextWrapping="Wrap" Foreground="{StaticResource SubtleText}" VerticalAlignment="Top" />
 
             <!-- No project yet: choose one. -->
@@ -194,20 +217,27 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBox x:Name="InputBox" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="140" VerticalScrollBarVisibility="Auto"
-                         ToolTip="Enter verstuurt, Shift+Enter is een nieuwe regel. Tijdens het werk stuurt dit Claude bij." />
-                <Button x:Name="SendButton" Grid.Column="1" Style="{StaticResource IconButton}" Content="&#xE724;" Margin="6,0,0,0" VerticalAlignment="Bottom" ToolTip="Versturen" />
-                <ComboBox x:Name="PermissionBox" Grid.Row="1" Style="{StaticResource HeaderCombo}" HorizontalAlignment="Left" Margin="0,6,0,0"
+                <!-- The images that go with the request. -->
+                <local:ImageTray x:Name="Tray" Grid.ColumnSpan="2" />
+                <TextBox x:Name="InputBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="140" VerticalScrollBarVisibility="Auto"
+                         ToolTip="Enter verstuurt, Shift+Enter is een nieuwe regel. Tijdens het werk stuurt dit Claude bij.&#x0a;Ctrl+V plakt ook een schermafbeelding; een afbeelding hierheen slepen kan ook." />
+                <Button x:Name="SendButton" Grid.Row="1" Grid.Column="1" Style="{StaticResource IconButton}" Content="&#xE724;" Margin="6,0,0,0" VerticalAlignment="Bottom" ToolTip="Versturen" />
+                <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,6,0,0">
+                <Button x:Name="AttachButton" Style="{StaticResource IconButton}" Content="&#xE8B9;" Margin="0,0,6,0" VerticalAlignment="Center" AutomationProperties.Name="Afbeelding toevoegen"
+                        ToolTip="Afbeelding toevoegen. Sneller: maak een schermafbeelding (Win+Shift+S) en plak hem met Ctrl+V." />
+                <ComboBox x:Name="PermissionBox" Style="{StaticResource HeaderCombo}" VerticalAlignment="Center"
                           ToolTip="Vragen: je bevestigt opdrachten zelf (bouwen en testen kan vrij).&#x0a;Auto: gewone opdrachten gaan door; een automatische controle houdt riskante tegen.&#x0a;Versturen, onherstelbaar weggooien en belangrijke stappen op het scherm bevestig je altijd zelf.">
                     <ComboBoxItem Content="Toestemming vragen" Tag="ask" />
                     <ComboBoxItem Content="Auto-modus" Tag="auto" />
                 </ComboBox>
-                <Button x:Name="TransparencyButton" Grid.Row="1" Style="{StaticResource ChatButton}" Content="Transparantie" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,6,0,0"
+                </StackPanel>
+                <Button x:Name="TransparencyButton" Grid.Row="2" Style="{StaticResource ChatButton}" Content="Transparantie" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,6,0,0"
                         ToolTip="Hoe doorzichtig de achtergrond van dit venster is" />
                 <Popup x:Name="TransparencyPopup" PlacementTarget="{Binding ElementName=TransparencyButton}" Placement="Top" VerticalOffset="-6" StaysOpen="False" AllowsTransparency="True">
                     <Border Width="260" Background="#262831" BorderBrush="#40FFFFFF" BorderThickness="1" CornerRadius="8" Padding="14,10,14,10">

@@ -6,6 +6,8 @@ namespace Vox.Core.Claude;
 /// </summary>
 public static class ProjectSteps
 {
+    private const string Vox = "mcp__" + VoxMcpServer.Name + "__";
+
     /// <summary>Part of the work between two answers: a step, a thought, or a note about a step (a permission question).</summary>
     public static bool IsStep(ProjectEntry e) => e.Kind is ProjectEntryKind.Tool or ProjectEntryKind.Thinking || e.AboutStep;
 
@@ -23,6 +25,7 @@ public static class ProjectSteps
 
     public static string Summary(IReadOnlyCollection<ProjectEntry> steps)
     {
+        bool plan = false;
         int commands = 0, actions = 0, searches = 0, pages = 0, other = 0;
         var read = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -36,7 +39,10 @@ public static class ProjectSteps
                 case "Edit" or "Write" or "NotebookEdit": if (e.Ok == true) changed.Add(e.FilePath ?? e.Id); break;
                 case "Grep" or "Glob" or "WebSearch": searches++; break;
                 case "WebFetch": pages++; break;
-                case { } t when t.StartsWith("mcp__" + VoxMcpServer.Name + "__", StringComparison.Ordinal): actions++; break;
+                case { } t when t.StartsWith(Vox, StringComparison.Ordinal):
+                    // Ticking off the plan is no work by itself.
+                    if (Tools.PlanTools.IsPlanTool(t[Vox.Length..])) plan = true; else actions++;
+                    break;
                 default: other++; break;
             }
 
@@ -47,9 +53,11 @@ public static class ProjectSteps
         parts.AddRange(Some(read.Count, "bestand gelezen", "bestanden gelezen"));
         parts.AddRange(Some(pages, "webpagina gelezen", "webpagina's gelezen"));
         parts.AddRange(Some(searches, "keer gezocht", "keer gezocht"));
+        if (plan) parts.Add("plan bijgewerkt");
         if (parts.Count == 0) parts.AddRange(Some(tools.Count, "stap", "stappen"));
         else parts.AddRange(Some(other, "andere stap", "andere stappen"));
-        return string.Join(", ", parts);
+        var line = string.Join(", ", parts);
+        return line.Length == 0 ? line : char.ToUpperInvariant(line[0]) + line[1..];
 
         static IEnumerable<string> Some(int n, string one, string more) => n == 0 ? [] : [$"{n} {(n == 1 ? one : more)}"];
     }

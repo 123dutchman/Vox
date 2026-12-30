@@ -88,6 +88,12 @@ public sealed class ToolExecutor : IDisposable
     /// <summary>Tools the model may use now (e.g. no shortcuts without "Snelle commando's"); others answer as unknown.</summary>
     public Func<ToolDefinition, bool>? Allowed { get; set; }
 
+    /// <summary>
+    /// Called right before a tool runs, with its text for the user: a result means that it may not run now (that
+    /// result goes to the model). May wait for the user's answer.
+    /// </summary>
+    public Func<ToolDefinition, string, CancellationToken, Task<ToolResult?>>? BeforeTool { get; set; }
+
     /// <summary>After the last step of a burst: a short memory hint about the program in front (or null).</summary>
     public Func<string?>? MemoryHint { get; set; }
 
@@ -256,7 +262,7 @@ public sealed class ToolExecutor : IDisposable
         VoxLog.Write($"Tool {call.Name} {call.Args.ToJsonString()}");
 
         var sw = Stopwatch.StartNew();
-        ToolResult result;
+        ToolResult? result;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(job.Cts.Token, _shutdown.Token);
         timeout.CancelAfter(tool.Timeout);
         var frontBefore = job.IsBackground ? IntPtr.Zero : FrontWindow();
@@ -269,7 +275,12 @@ public sealed class ToolExecutor : IDisposable
                 : dialog is not null
                 // Keys or clicks meant for the window behind it would land in the dialog: stop and let the model look.
                 ? ToolResult.Fail($"Niet uitgevoerd: na de vorige stap opende het venster '{dialog}'. De rest van de stappen was gepland zonder dat venster. Bekijk het schermbeeld en handel het eerst af (een knop, escape of enter).")
-                : await tool.Handler(call.Args, timeout.Token).ConfigureAwait(false);
+                : BeforeTool is { } before ? await before(tool, display, timeout.Token).ConfigureAwait(false) : null;
+            if (result is null)
+            {
+                if (!job.IsBackground) frontBefore = FrontWindow(); // the user can have gone on elsewhere while Vox asked
+                result = await tool.Handler(call.Args, timeout.Token).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException)
         {

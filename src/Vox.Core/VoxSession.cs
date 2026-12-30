@@ -78,6 +78,7 @@ public sealed class VoxSession : IAsyncDisposable
     private volatile bool _taskWorked; // the current task did something (tools, or Claude Code steps): "klaar" is worth a signal
     private string _haltReason = "";
     private readonly ScreenControl _control = new(); // is the model operating the computer (then the user's mouse stops it)
+    private readonly ScreenPermission _permission = new(); // in a project: ask before taking over the computer after own work
     private volatile bool _confirmPending; // Vox asks "Mag Vox deze stap doen?": the user may move the mouse to answer
     private int _checks;       // result checks sent for the current request (at most MaxChecks)
     private const int MaxChecks = 2;
@@ -85,7 +86,7 @@ public sealed class VoxSession : IAsyncDisposable
     /// <summary>Steps that only look or wait: they change nothing that needs checking.</summary>
     private static readonly HashSet<string> PassiveTools =
         ["look_at_screen", "list_windows", "get_ui_elements", "wait", "wait_for", "computer_use_task", "computer_use_stop",
-         FlowTools.List, FlowTools.Save, FlowTools.Result];
+         FlowTools.List, FlowTools.Save, FlowTools.Result, PlanTools.Make, PlanTools.Step, PlanTools.Edit, PlanTools.Show];
 
     internal const string CheckPrompt =
         Claude.VoxMessages.CheckPrefix + "Dit is het scherm ruim een seconde na je laatste actie, en het is veranderd sinds je vorige beeld. " +
@@ -97,6 +98,7 @@ public sealed class VoxSession : IAsyncDisposable
     {
         Interlocked.Increment(ref _request);
         _control.End();
+        _permission.Request(DateTime.UtcNow);
         _acted = false;
         _checks = 0;
     }
@@ -225,6 +227,12 @@ public sealed class VoxSession : IAsyncDisposable
         var flows = new FlowTools(() => ProjectFolder);
         flows.Note += text => ProjectTranscript.Note(text);
         flows.Register(_tools);
+        Plan = new Claude.PlanSync(() => ProjectFolder);
+        var plans = new PlanTools(() => ProjectFolder, Plan);
+        plans.Note += text => ProjectTranscript.Note(text);
+        plans.Register(_tools);
+        _planTimer = new Timer(_ => TellPlanChange());
+        Claude.ProjectPlans.Changed += OnPlanChanged;
         if (_settings.EnableMemory)
             _ = Task.Run(() =>
             {
@@ -238,7 +246,7 @@ public sealed class VoxSession : IAsyncDisposable
             return f;
         });
         ApplyVisionSettings();
-        _executor = new ToolExecutor(_tools, ComputerTools.ActiveWindowContext) { AfterTool = AfterToolAsync, Allowed = t => ToolAllowed(_settings, t) };
+        _executor = new ToolExecutor(_tools, ComputerTools.ActiveWindowContext) { AfterTool = AfterToolAsync, Allowed = t => ToolAllowed(_settings, t), BeforeTool = AskToTakeOverAsync };
         WireMemory(_executor);
         ScreenFreshness.LastLook = () => _screen.LastLookUtc;
         ScreenFreshness.LastLookWindow = () => _settings.ScreenSharing == ScreenSharing.Off ? IntPtr.Zero : _screen.LastLookWindow;
@@ -324,6 +332,33 @@ public sealed class VoxSession : IAsyncDisposable
         catch (Exception ex) { VoxLog.Write("Resultaat na bevestiging melden mislukt: " + ex.Message); }
     }
 
+    /// <summary>What Claude knows of the plan of the project (<see cref="Claude.ProjectPlans"/>).</summary>
+    public Claude.PlanSync Plan { get; }
+    private readonly Timer _planTimer;
+
+    /// <summary>The user changed the plan. A few changes in a row are told together.</summary>
+    private void OnPlanChanged(string folder, bool byUser)
+    {
+        if (byUser && !_disposed && string.Equals(folder, ProjectFolder, StringComparison.OrdinalIgnoreCase)) _planTimer.Change(1500, Timeout.Infinite);
+    }
+
+    /// <summary>
+    /// Claude is at work: tell him now, so he does not do a step the user just cancelled. (The message joins the running
+    /// turn.) Otherwise it goes along with the next request.
+    /// </summary>
+    private void TellPlanChange()
+    {
+        try
+        {
+            if (_disposed || ProjectFolder is null || _halted || !ProjectTranscript.Busy) return;
+            if (_readyClient is not Claude.ClaudeCliLiveConnection { IsOpen: true } client || client != _client) return;
+            if (Plan.WhileBusy() is not { } changes) return;
+            VoxLog.Write("Plan gewijzigd door de gebruiker: doorgegeven aan Claude");
+            client.SendText(Claude.VoxMessages.PlanPrefix + changes);
+        }
+        catch (Exception ex) { VoxLog.Write("Planwijziging doorgeven mislukt: " + ex.Message); }
+    }
+
     /// <summary>Memory for an executor: a short hint after actions, and learning which programs have findable buttons.</summary>
     private void WireMemory(ToolExecutor executor)
     {
@@ -368,7 +403,7 @@ public sealed class VoxSession : IAsyncDisposable
     {
         bool allowed(ToolDefinition t) => t.Name == VisionTools.LookAtScreen
             || (MemoryTools.IsMemoryTool(t.Name) ? s.EnableMemory
-                : !t.Name.StartsWith("computer_use_", StringComparison.Ordinal) && !FlowTools.IsFlowTool(t.Name) && (s.AllowCommands || !t.IsCommand));
+                : !t.Name.StartsWith("computer_use_", StringComparison.Ordinal) && !FlowTools.IsFlowTool(t.Name) && !PlanTools.IsPlanTool(t.Name) && (s.AllowCommands || !t.IsCommand));
         var executor = new ToolExecutor(_tools, ComputerTools.ActiveWindowContext) { AfterTool = AfterToolAsync, Allowed = allowed };
         executor.Finished += a => ToolFinished?.Invoke(a);
         WireMemory(executor);
@@ -393,7 +428,7 @@ public sealed class VoxSession : IAsyncDisposable
     {
         bool allowed(ToolDefinition t) => t.Name == VisionTools.LookAtScreen
             || (MemoryTools.IsMemoryTool(t.Name) ? s.EnableMemory
-                : !t.Name.StartsWith("computer_use_", StringComparison.Ordinal) && !FlowTools.IsFlowTool(t.Name) && (s.AllowCommands || !t.IsCommand));
+                : !t.Name.StartsWith("computer_use_", StringComparison.Ordinal) && !FlowTools.IsFlowTool(t.Name) && !PlanTools.IsPlanTool(t.Name) && (s.AllowCommands || !t.IsCommand));
         var executor = new ToolExecutor(_tools, ComputerTools.ActiveWindowContext) { AfterTool = AfterToolAsync, Allowed = allowed };
         executor.Finished += a => ToolFinished?.Invoke(a);
         WireMemory(executor);
@@ -489,6 +524,8 @@ public sealed class VoxSession : IAsyncDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        Claude.ProjectPlans.Changed -= OnPlanChanged;
+        await _planTimer.DisposeAsync().ConfigureAwait(false);
         if (ConfirmGate.Ask == _ask) ConfirmGate.Ask = null;
         ProjectWindowGuard.Disable();
         _confirm.Answer(false);
@@ -736,10 +773,12 @@ public sealed class VoxSession : IAsyncDisposable
 
     // ================================================================== text input
 
-    public async Task SendTextAsync(string text)
+    /// <param name="images">What the user added in the project chat; only Claude through the CLI takes them.</param>
+    /// <returns>False when it could not be sent (the user already heard why).</returns>
+    public async Task<bool> SendTextAsync(string text, IReadOnlyList<Claude.AttachedImage>? images = null)
     {
         text = text.Trim();
-        if (text.Length == 0) return;
+        if (text.Length == 0 && images is not { Count: > 0 }) return true;
         _autoReconnectBlocked = false;
         BeginUserInterrupt();
         try
@@ -755,13 +794,20 @@ public sealed class VoxSession : IAsyncDisposable
                 var age = _screen.SinceLastSent;
                 if (age < FrameSettleTime) await Task.Delay(FrameSettleTime - age).ConfigureAwait(false);
             }
-            client.SendText(text, _settings.TextInputMethod == "clientContent");
+            if (images is { Count: > 0 })
+            {
+                if (client is not Claude.ClaudeCliLiveConnection claude) throw new InvalidOperationException("Afbeeldingen kunnen alleen mee in een project.");
+                claude.SendRequest(text, images);
+            }
+            else client.SendText(text, _settings.TextInputMethod == "clientContent");
             BeginTurn(TurnSource.Text);
+            return true;
         }
         catch (Exception ex)
         {
             // The connect path already reported a user-facing error.
             VoxLog.Write("Tekst versturen mislukt: " + ex.Message);
+            return false;
         }
     }
 
@@ -952,8 +998,57 @@ public sealed class VoxSession : IAsyncDisposable
     /// background task runs. Not while Claude only works on code, looks or looks something up (<see cref="ScreenControl"/>). Then a clear mouse movement of the user means "stop, I take over". Cheap: called for every mouse event.
     /// </summary>
     public bool IsWorkingOnScreen => _settings.StopOnMouseMove && !_confirmPending && !_confirm.IsPending && !_halted
-        && (_executor.IsRunning(ScreenControl.Operates) || _computerUse.IsWorking
-            || (_toolTurn && _control.BetweenSteps(ProjectFolder is not null, DateTime.UtcNow)));
+        && (_computerUse.IsWorking
+            || (!(ProjectFolder is not null && _permission.MouseIsUsers(DateTime.UtcNow))
+                && (_executor.IsRunning(ScreenControl.Operates) || (_toolTurn && _control.BetweenSteps(ProjectFolder is not null, DateTime.UtcNow)))));
+
+    /// <summary>Time to answer whether Vox may take over: the user is busy with something else.</summary>
+    internal static readonly TimeSpan TakeOverTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Projectmodus: before the first screen step after Claude's own work, the user decides whether Vox takes over the
+    /// mouse and keyboard now (<see cref="ScreenPermission"/>). Null: go on. Apart from the confirmation of important
+    /// steps: this one also comes when that is off, and in the auto mode.
+    /// </summary>
+    private async Task<ToolResult?> AskToTakeOverAsync(ToolDefinition tool, string display, CancellationToken ct)
+    {
+        if (ProjectFolder is not { } folder || !ScreenPermission.Applies(tool.Name) || !_permission.Needed(DateTime.UtcNow)) return null;
+        if (_permission.WasRefused) return ToolResult.Fail(ScreenPermission.Refused);
+
+        VoxLog.Write("Computer besturen: toestemming gevraagd voor " + display);
+        var budget = ConfirmGate.Budget.Value;
+        budget?.Pause();
+        bool yes;
+        try
+        {
+            yes = await _confirm.AskAsync(new ImportantAction(ImportantKind.TakeOver,
+                $"je muis en toetsenbord overnemen om verder te gaan in {Claude.ClaudeProject.Name(folder)}. De eerste stap: {display}"),
+                VoiceAnswers, TakeOverTimeout, ct).ConfigureAwait(false);
+        }
+        finally { budget?.Resume(); }
+        ct.ThrowIfCancellationRequested(); // stopped while asking: not a refusal
+        _permission.Answer(yes, DateTime.UtcNow);
+        VoxLog.Write("Computer besturen: " + (yes ? "ja" : "nee, of geen antwoord"));
+        ProjectTranscript.Note("Mag Vox de computer besturen? → " + (yes ? "toegestaan" : "nu niet"), aboutStep: true);
+        if (!yes)
+        {
+            _control.End();
+            return ToolResult.Fail(ScreenPermission.Refused);
+        }
+        // The user worked on meanwhile: a place on the screen from before the question may be something else by now.
+        ScreenFreshness.Changed("wachten op toestemming van de gebruiker");
+        await Task.Delay(700, ct).ConfigureAwait(false); // time to let go of the mouse
+        return null;
+    }
+
+    /// <summary>A Vox tool started or finished: whose is the mouse from here on?</summary>
+    private void NoteScreenStep(string tool)
+    {
+        var now = DateTime.UtcNow;
+        if (ProjectFolder is not null && _permission.Needed(now)) return; // not asked yet, or refused: nothing happens on the screen
+        _control.Step(tool, now);
+        if (ScreenPermission.Applies(tool)) _permission.ScreenStep(now);
+    }
 
     /// <summary>
     /// Stops the model's current turn for good: the CLI is interrupted, and steps it still sends in this turn are
@@ -1119,6 +1214,7 @@ public sealed class VoxSession : IAsyncDisposable
     {
         if (t.Name == VisionTools.LookAtScreen) return true;
         if (MemoryTools.IsMemoryTool(t.Name)) return s.EnableMemory;
+        if (PlanTools.IsPlanTool(t.Name)) return s.ProjectModeActive;
         if (!s.EnableComputerControl) return false;
         if (FlowTools.IsFlowTool(t.Name)) return s.ProjectModeActive;
         bool task = t.Name.StartsWith("computer_use_", StringComparison.Ordinal);
@@ -1397,7 +1493,7 @@ public sealed class VoxSession : IAsyncDisposable
             {
                 AiProvider.ChatGpt => new CodexLiveConnection(_settings.ChatGptModel, () => _settings.ResponseMode != ResponseMode.TextOnly, _settings.OnlyRespondToRequests),
                 AiProvider.Claude when _settings.ClaudeAccess == ClaudeAccess.Subscription =>
-                    new Claude.ClaudeCliLiveConnection(CliModel(_settings), () => _settings.ResponseMode != ResponseMode.TextOnly, _settings.ClaudeAccount, ProjectOptions(_settings), _ask, ProjectTranscript),
+                    new Claude.ClaudeCliLiveConnection(CliModel(_settings), () => _settings.ResponseMode != ResponseMode.TextOnly, _settings.ClaudeAccount, ProjectOptions(_settings), _ask, ProjectTranscript, Plan),
                 AiProvider.Claude => new Claude.ClaudeLiveConnection(VoxSettings.LoadClaudeKey(), _settings.ClaudeModel, () => _settings.ResponseMode != ResponseMode.TextOnly),
                 _ => new LiveClient(),
             };
@@ -1594,6 +1690,7 @@ public sealed class VoxSession : IAsyncDisposable
                     _toolTurn = false;
                     _halted = false; // the stopped turn is over
                     _control.End();
+                    _permission.TurnEnded();
                 }
                 AssistantTurnComplete?.Invoke(latency);
                 if (_acted && _checks < MaxChecks) _ = CheckThenFinishAsync(Volatile.Read(ref _request), worked);
@@ -1611,7 +1708,7 @@ public sealed class VoxSession : IAsyncDisposable
             case ToolCallEvent tc:
                 _toolTurn = true;
                 _taskWorked = true;
-                foreach (var call in tc.Calls) _control.Step(call.Name, DateTime.UtcNow);
+                foreach (var call in tc.Calls) NoteScreenStep(call.Name);
                 MarkFirstResponse();
                 ToolCallsReceived?.Invoke(tc.Calls.Count);
                 if (tc.Calls.Count > 1) VoxLog.Write($"Model stuurt {tc.Calls.Count} tool-aanroepen in één beurt");
@@ -1623,7 +1720,7 @@ public sealed class VoxSession : IAsyncDisposable
                     string? scheduling = background || _settings.ToolBehavior != "BLOCKING" ? "WHEN_IDLE" : null;
                     _executor.Enqueue(call, (response, image) =>
                     {
-                        _control.Step(call.Name, DateTime.UtcNow); // before the result: the model may go on with code at once
+                        NoteScreenStep(call.Name); // before the result: the model may go on with code at once
                         if (client.IsOpen)
                             client.SendToolResponse(call.Id, call.Name, response, scheduling, image);
                     });
@@ -1634,6 +1731,7 @@ public sealed class VoxSession : IAsyncDisposable
                 // Projectmodus: a step of Claude Code's own tools, shown like Vox's own (Vox does not run it).
                 MarkFirstResponse();
                 _taskWorked = true;
+                if (step.Ok is null) _permission.OwnStep(step.Name);
                 if (step.Ok is null) _control.End(); // back to code or a build: the mouse is the user's again
                 if (step.Ok is null) ToolStarted?.Invoke(new ToolActivity(step.Id, step.Name, step.Display));
                 else ToolFinished?.Invoke(new ToolActivity(step.Id, step.Name, step.Display) { Ok = step.Ok, Message = step.Message });

@@ -93,6 +93,8 @@ public class ClaudeCliTests
 
         Assert.Contains(server.Token, server.ConfigJson());
         Assert.Contains(server.Url, server.ConfigJson());
+        // The CLI must wait longer than the user may take to answer a popup (its own limit is 60 s).
+        Assert.True((int)JsonNode.Parse(server.ConfigJson())!["mcpServers"]!["vox"]!["timeout"]! > (VoxSession.TakeOverTimeout + TimeSpan.FromMinutes(6)).TotalMilliseconds);
     }
 
     [Fact]

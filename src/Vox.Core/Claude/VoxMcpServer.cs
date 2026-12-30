@@ -19,6 +19,12 @@ public sealed class VoxMcpServer : IDisposable
     /// <summary>Runs one tool call: Vox's result (JSON) and optionally a screenshot.</summary>
     public delegate Task<(JsonObject Response, byte[]? Image)> ToolHandler(string name, JsonObject args, CancellationToken ct);
 
+    /// <summary>
+    /// How long the CLI waits for one of Vox's functions; without it, it gives up after 60 s (measured), while the
+    /// function may still be waiting for the user's answer in a popup. Longer than the longest function.
+    /// </summary>
+    internal static readonly TimeSpan CallTimeout = TimeSpan.FromMinutes(15);
+
     private readonly HttpListener _listener = new();
     private readonly JsonArray _tools;
     private readonly ToolHandler _handler;
@@ -54,6 +60,7 @@ public sealed class VoxMcpServer : IDisposable
                 ["type"] = "http",
                 ["url"] = Url,
                 ["headers"] = new JsonObject { ["Authorization"] = "Bearer " + Token },
+                ["timeout"] = (int)CallTimeout.TotalMilliseconds,
             },
         },
     }.ToJsonString();

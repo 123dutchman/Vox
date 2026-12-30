@@ -63,6 +63,7 @@ public partial class ProjectChatWindow : Window
         ShowSides();
         PlaceWindow();
         FlowsPanel.Attach(session, settings);
+        PlanPanel.Attach(session);
         AttachSides();
         AttachProject();
 
@@ -83,6 +84,8 @@ public partial class ProjectChatWindow : Window
         AttachConversations();
         AttachNext();
         AttachTransparency();
+        AttachQuote();
+        AttachImages();
         SendButton.Click += (_, _) => Send();
         InputBox.PreviewKeyDown += (_, e) =>
         {
@@ -242,7 +245,7 @@ public partial class ProjectChatWindow : Window
     /// <summary>The title of the conversation (or its first request), next to the project name.</summary>
     private void UpdateConversationTitle()
     {
-        var first = _viewed?.Title ?? _transcript.Snapshot().FirstOrDefault(e => e.Kind == ProjectEntryKind.User)?.Text;
+        var first = _viewed?.Title ?? _transcript.Snapshot().FirstOrDefault(e => e.Kind == ProjectEntryKind.User)?.Title;
         ConversationTitle.Text = first is null ? (_transcript.ConversationId is null && _session.ProjectFolder is not null ? "nieuw gesprek" : "") : "· " + first.ReplaceLineEndings(" ");
         ConversationTitle.ToolTip = first;
     }
@@ -269,6 +272,7 @@ public partial class ProjectChatWindow : Window
         UpdateState();
         ApplyTransparency();
         FlowsPanel.Reload();
+        PlanPanel.Reload();
     }
 
     // ================================================================== transparency
@@ -374,6 +378,7 @@ public partial class ProjectChatWindow : Window
     public void SetClickThrough(bool on)
     {
         if (_hwnd == IntPtr.Zero) return;
+        if (on) _picture?.Close(); // it can lie over what Vox clicks
         _clickThrough = Math.Max(0, _clickThrough + (on ? 1 : -1));
         bool through = _clickThrough > 0;
         Native.SetExStyle(_hwnd, through ? Native.WS_EX_TRANSPARENT : 0, through ? 0 : Native.WS_EX_TRANSPARENT);
@@ -384,10 +389,15 @@ public partial class ProjectChatWindow : Window
     private async void Send()
     {
         var text = InputBox.Text.Trim();
-        if (text.Length == 0 || _session.ProjectFolder is null) return;
+        if ((text.Length == 0 && Tray.Images.Count == 0) || _session.ProjectFolder is null) return;
         if (_view is not null && !await ContinueViewedAsync()) return; // the text stays
+        var images = Tray.Images.ToList();
         InputBox.Clear();
-        await SendToClaudeAsync(text);
+        Tray.Clear();
+        if (await SendToClaudeAsync(text, images) || InputBox.Text.Length > 0 || Tray.Images.Count > 0) return;
+        InputBox.Text = text; // not sent: ready to try again
+        InputBox.CaretIndex = text.Length;
+        Tray.Set(images);
     }
 
     /// <summary>Sends an answer from a button; while reading a conversation of Claude Code, that first asks to go on in a copy.</summary>
@@ -397,10 +407,10 @@ public partial class ProjectChatWindow : Window
         await SendToClaudeAsync(text);
     }
 
-    private async Task SendToClaudeAsync(string text)
+    private async Task<bool> SendToClaudeAsync(string text, IReadOnlyList<AttachedImage>? images = null)
     {
-        try { await _session.SendTextAsync(text); }
-        catch (Exception ex) { VoxLog.Write("Versturen uit het chatvenster mislukt: " + ex.Message); }
+        try { return await _session.SendTextAsync(text, images); }
+        catch (Exception ex) { VoxLog.Write("Versturen uit het chatvenster mislukt: " + ex.Message); return false; }
     }
 
     // ================================================================== state: busy, context, files
@@ -471,6 +481,7 @@ public partial class ProjectChatWindow : Window
 
     private void Rebuild()
     {
+        HideQuote();
         EntriesPanel.Children.Clear();
         _views.Clear();
         _groups.Clear();
@@ -542,6 +553,7 @@ public partial class ProjectChatWindow : Window
         panel.Children.RemoveAt(i);
         panel.Children.Insert(i, view);
         _views[e.Id] = view;
+        PlaceQuote(); // the selected text can be the part that was drawn again
     }
 
     private FrameworkElement Build(ProjectEntry e) => e.Kind switch

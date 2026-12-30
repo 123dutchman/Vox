@@ -22,6 +22,10 @@ public sealed class ProjectEntry
     public required string Id { get; init; }
     public required ProjectEntryKind Kind { get; init; }
     public string Text { get; set; } = "";
+    /// <summary>For a request: the images the user added.</summary>
+    public IReadOnlyList<AttachedImage> Images { get; init; } = [];
+    /// <summary>A request in one line, also when it is only an image.</summary>
+    public string Title => Text.Length == 0 && Images.Count > 0 ? AttachedImage.Label(Images.Count) : Text;
     /// <summary>Tool name as Claude called it (Bash, Edit, mcp__vox__click_at...).</summary>
     public string? Tool { get; init; }
     /// <summary>What the step does, in one line ("Voert uit: dotnet build").</summary>
@@ -181,7 +185,7 @@ public sealed class ProjectTranscript
             using var reader = new StreamReader(stream);
             while (reader.ReadLine() is { } line)
             {
-                if (!line.StartsWith('{') || !(line.Contains("\"type\":\"user\"") || line.Contains("\"type\":\"assistant\"") || line.Contains("compact_boundary"))) continue;
+                if (!line.StartsWith('{') || !(line.Contains("\"type\":\"user\"") || line.Contains("\"type\":\"assistant\"") || line.Contains("compact_boundary") || line.Contains("\"queued_command\""))) continue;
                 JsonObject? ev;
                 try { ev = JsonNode.Parse(line) as JsonObject; } catch { continue; }
                 if (ev is null) continue;
@@ -198,10 +202,10 @@ public sealed class ProjectTranscript
 
     /// <summary>A request the user typed or said (shown at once, before the CLI echoes anything).</summary>
     /// <param name="uuid">The id the CLI keeps it under.</param>
-    public void UserSaid(string text, string? uuid = null)
+    public void UserSaid(string text, string? uuid = null, IReadOnlyList<AttachedImage>? images = null)
     {
         List<(ProjectEntry Entry, bool New)> added = [];
-        lock (_sync) AddRequest(added, text.Trim(), history: false, uuid);
+        lock (_sync) AddRequest(added, text.Trim(), history: false, uuid, images ?? []);
         foreach (var (e, _) in added) Added?.Invoke(e);
         SetBusy(true);
     }
@@ -260,13 +264,13 @@ public sealed class ProjectTranscript
     }
 
     /// <summary>A request; the question it answers stays readable above it (the buttons go).</summary>
-    private void AddRequest(List<(ProjectEntry, bool)> changes, string text, bool history, string? uuid)
+    private void AddRequest(List<(ProjectEntry, bool)> changes, string text, bool history, string? uuid, IReadOnlyList<AttachedImage> images)
     {
         EndCheck();
         if (_next is { } asked)
             changes.Add((AddCore(new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.Info, Text = "Claude vroeg: " + asked.Question, Asked = asked, History = history }), true));
         (_next, _nextHidden) = (null, false);
-        changes.Add((AddCore(UserEntry(text, history, uuid)), true));
+        changes.Add((AddCore(UserEntry(text, history, uuid, images)), true));
     }
 
     /// <summary>The end of a turn: a card with the files it changed, when there are any.</summary>
@@ -482,17 +486,32 @@ public sealed class ProjectTranscript
                 var result = ev["tool_use_result"] ?? ev["toolUseResult"];
                 foreach (var block in blocks.Where(b => (string?)b["type"] == "tool_result"))
                     if (ResultOf(block, result) is { } done) { changes.Add((done, false)); state = true; }
-                if (history && !blocks.Any(b => (string?)b["type"] == "tool_result")
-                    && UserText(string.Concat(blocks.Where(b => (string?)b["type"] == "text").Select(b => (string?)b["text"] ?? ""))) is { } typed)
-                    EndOfTurnThenRequest(typed);
+                if (history && !blocks.Any(b => (string?)b["type"] == "tool_result"))
+                {
+                    var typed = UserText(TextOf(content));
+                    var images = AttachedImage.In(ev);
+                    if (typed is not null || images.Count > 0) EndOfTurnThenRequest(typed ?? "", images);
+                }
                 break;
 
-                void EndOfTurnThenRequest(string request)
+                void EndOfTurnThenRequest(string request, IReadOnlyList<AttachedImage>? images = null)
                 {
                     if (CloseTurn(history: true) is { } before) changes.Add((before, true));
-                    if (VoxMessages.IsOurs(request)) changes.Add((AddVoxLine(request, history: true), true));
-                    else AddRequest(changes, request, history: true, (string?)ev["uuid"]);
+                    Request(request, images, (string?)ev["uuid"]);
                 }
+
+                void Request(string request, IReadOnlyList<AttachedImage>? images, string? uuid)
+                {
+                    if (VoxMessages.IsOurs(request)) changes.Add((AddVoxLine(request, history: true), true));
+                    else AddRequest(changes, request, history: true, uuid, images ?? []);
+                }
+
+            case "attachment" when history && ev["attachment"] is JsonObject sent && IsQueuedRequest(sent):
+                // It joined the running turn. No uuid: going back to the middle of a turn is not possible.
+                var words = UserText(sent["prompt"] is JsonValue pv && pv.TryGetValue<string>(out var whole) ? whole : TextOf(sent["prompt"]));
+                var added = AttachedImage.In(ev);
+                if (words is not null || added.Count > 0) Request(words ?? "", added, uuid: null);
+                break;
 
             case "system" when (string?)ev["subtype"] == "compact_boundary":
                 long before = ev["compact_metadata"]?["pre_tokens"] is JsonValue pre && pre.TryGetValue<long>(out var p) ? p
@@ -515,6 +534,21 @@ public sealed class ProjectTranscript
         }
         return changes;
     }
+
+    /// <summary>
+    /// A request the user sent while Claude worked: the CLI keeps it in its own way. Reports of background tasks and of
+    /// other agents are kept like this too.
+    /// </summary>
+    private static bool IsQueuedRequest(JsonObject sent)
+    {
+        if ((string?)sent["type"] != "queued_command" || (string?)sent["commandMode"] != "prompt") return false;
+        if (sent["isMeta"] is JsonValue meta && meta.TryGetValue<bool>(out var m) && m) return false;
+        var from = (string?)sent["origin"]?["kind"];
+        return from is null or "human";
+    }
+
+    private static string TextOf(JsonNode? blocks) =>
+        string.Concat((blocks as JsonArray ?? []).OfType<JsonObject>().Where(b => (string?)b["type"] == "text").Select(b => (string?)b["text"] ?? ""));
 
     /// <summary>What the user wrote, without what the CLI or Vox adds itself (system reminders, interrupt markers).</summary>
     internal static string? UserText(string text)
@@ -632,9 +666,9 @@ public sealed class ProjectTranscript
 
 
     /// <summary>A request of the user; a test flow shows as one line, with the whole request as detail.</summary>
-    private ProjectEntry UserEntry(string text, bool history, string? uuid) => ProjectFlows.ShortForm(text) is { } flow
+    private ProjectEntry UserEntry(string text, bool history, string? uuid, IReadOnlyList<AttachedImage> images) => ProjectFlows.ShortForm(text) is { } flow
         ? new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.User, Text = flow, Detail = text, History = history, Uuid = uuid, TokensBefore = ContextTokens }
-        : new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.User, Text = text, History = history, Uuid = uuid, TokensBefore = ContextTokens };
+        : new ProjectEntry { Id = NextId(), Kind = ProjectEntryKind.User, Text = text, Images = images, History = history, Uuid = uuid, TokensBefore = ContextTokens };
     private ProjectEntry AddCore(ProjectEntry e)
     {
         if (e.History && _at is { } at) e.TimeUtc = at;

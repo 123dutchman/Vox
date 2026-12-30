@@ -2,7 +2,8 @@ namespace Vox.Shared;
 
 /// <summary>What the confirmation popup shows.</summary>
 /// <param name="Voice">The user can also answer by voice ("ja"/"nee"): Gemini Live hears and transcribes them.</param>
-public sealed record ConfirmPrompt(string Title, string What, bool Voice, DateTime ExpiresUtc);
+/// <param name="Keys">Enter and Esc answer too, wherever the user is typing.</param>
+public sealed record ConfirmPrompt(string Title, string What, bool Voice, DateTime ExpiresUtc, bool Keys = true, string Yes = "Bevestigen", string No = "Annuleren");
 
 /// <summary>
 /// One confirmation question at a time between the tools and the popup: the tools wait for <see cref="AskAsync"/>,
@@ -31,7 +32,7 @@ public sealed class ConfirmBroker
         try
         {
             lock (_sync) { _pending = tcs; _heard = ""; _openedUtc = DateTime.UtcNow; }
-            Changed?.Invoke(new ConfirmPrompt(action.Title, action.What, voice, DateTime.UtcNow + timeout));
+            Changed?.Invoke(new ConfirmPrompt(action.Title, action.What, voice, DateTime.UtcNow + timeout, action.KeysAnswer, action.YesText, action.NoText));
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(timeout);
             using (limit.Token.Register(() => tcs.TrySetResult(false)))

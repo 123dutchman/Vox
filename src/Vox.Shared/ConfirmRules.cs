@@ -1,7 +1,7 @@
 namespace Vox.Shared;
 
 /// <summary>The kinds of steps Vox lets the user confirm first: they reach other people, keep or destroy work, or cost money.</summary>
-public enum ImportantKind { Send, Save, Delete, Buy, Other, Command, OutsideProject }
+public enum ImportantKind { Send, Save, Delete, Buy, Other, Command, OutsideProject, TakeOver }
 
 /// <summary>A step that waits for the user's yes: what kind it is and, in words, what Vox is about to do.</summary>
 public sealed record ImportantAction(ImportantKind Kind, string What)
@@ -14,8 +14,18 @@ public sealed record ImportantAction(ImportantKind Kind, string What)
         ImportantKind.Buy => "Kopen of betalen?",
         ImportantKind.Command => "Opdracht uitvoeren?",
         ImportantKind.OutsideProject => "Buiten het project?",
+        ImportantKind.TakeOver => "Mag Vox de computer besturen?",
         _ => "Deze stap toestaan?",
     };
+
+    /// <summary>
+    /// Enter and Esc answer the popup, wherever the user is typing. Not when Vox asks to take over the computer: the
+    /// user is then busy with something else, and an Enter meant for that must not hand over the mouse.
+    /// </summary>
+    public bool KeysAnswer => Kind != ImportantKind.TakeOver;
+
+    public string YesText => Kind == ImportantKind.TakeOver ? "Ga je gang" : "Bevestigen";
+    public string NoText => Kind == ImportantKind.TakeOver ? "Nu niet" : "Annuleren";
 }
 
 /// <summary>
