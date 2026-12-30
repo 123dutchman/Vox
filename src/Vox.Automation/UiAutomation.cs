@@ -180,6 +180,32 @@ public sealed class UiAutomation
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<IntPtr, byte> _webReady = new();
 
+    /// <summary>
+    /// Whether the window shows text that Vox can read. Programs that draw everything themselves only have a few named
+    /// buttons; in a browser only the page counts, not the bars around it.
+    /// </summary>
+    public Task<bool> ShowsTextAsync(IntPtr hwnd, CancellationToken ct = default) => Task.Run(() =>
+    {
+        try
+        {
+            var window = _uia.ElementFromHandle(hwnd);
+            var pages = window.FindAll(TreeScope.TreeScope_Descendants, _uia.CreateAndCondition(_onScreen,
+                _uia.CreatePropertyCondition(UIA_PropertyIds.UIA_ControlTypePropertyId, Document)));
+            if (pages.Length == 0) return Named(window) >= 25;
+            for (int i = 0; i < pages.Length; i++) if (Named(pages.GetElement(i)) >= 4) return true;
+            return false;
+        }
+        catch { return true; } // not now: keep looking for the text
+
+        int Named(IUIAutomationElement root)
+        {
+            var found = root.FindAllBuildCache(TreeScope.TreeScope_Descendants, _onScreen, _nameCache);
+            int n = 0;
+            for (int i = 0; i < found.Length && n < 25; i++) if (!string.IsNullOrWhiteSpace(found.GetElement(i).CachedName)) n++;
+            return n;
+        }
+    }, ct);
+
     /// <summary>True when any visible element of the window (also plain text) has a name containing <paramref name="text"/>.</summary>
     public Task<bool> HasTextAsync(IntPtr hwnd, string text, CancellationToken ct = default) => Task.Run(() =>
     {
@@ -274,6 +300,7 @@ public sealed class UiAutomation
     /// <summary>Brings the tab's window to the front and selects the tab (a real click on it, or Select when it is scrolled out of view).</summary>
     public async Task<string> SelectTabAsync(BrowserTab tab, CancellationToken ct = default)
     {
+        await InputPause.WaitAsync(ct).ConfigureAwait(false);
         if (!WindowManager.Activate(tab.Window.Handle))
             return "kon het browservenster niet naar voren halen";
         await Task.Delay(120, ct).ConfigureAwait(false);
@@ -435,12 +462,14 @@ public sealed class UiAutomation
             // No mouse is needed here, but the pointer still goes there, so the user sees what Vox clicks.
             if (MouseInput.ShowMovement && await Task.Run(() => CurrentRect(el), ct).ConfigureAwait(false) is { Width: > 0, Height: > 0 } r)
                 await MouseInput.GlideAsync(new Point(r.X + r.Width / 2, r.Y + r.Height / 2), ct).ConfigureAwait(false);
+            await InputPause.WaitAsync(ct).ConfigureAwait(false);
             var viaPattern = await Task.Run(() => TryPatternClick(el, e), ct).ConfigureAwait(false);
             if (viaPattern is not null) return viaPattern;
         }
 
         var rect = await Task.Run(() => CurrentRect(el), ct).ConfigureAwait(false) ?? e.Bounds;
         if (rect.Width <= 0 || rect.Height <= 0) throw new InvalidOperationException("Het element is niet meer zichtbaar.");
+        await InputPause.WaitAsync(ct).ConfigureAwait(false);
         var target = WindowRootAt(rect);
         if (target != IntPtr.Zero && Win32.GetForegroundWindow() != target) WindowManager.Activate(target);
         var p = new Point(rect.X + rect.Width / 2, rect.Y + rect.Height / 2);
@@ -498,6 +527,7 @@ public sealed class UiAutomation
         var el = e.Element ?? throw new InvalidOperationException("Element zonder referentie.");
 
         var rect = await Task.Run(() => CurrentRect(el), ct).ConfigureAwait(false) ?? e.Bounds;
+        await InputPause.WaitAsync(ct).ConfigureAwait(false);
         var target = WindowRootAt(rect);
         if (target != IntPtr.Zero && Win32.GetForegroundWindow() != target) WindowManager.Activate(target);
 

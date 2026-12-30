@@ -204,10 +204,12 @@ public sealed class AppLauncher
         if (WindowManager.IsSplash(window.Handle))
             return new LaunchResult(true, $"{display} is nog aan het opstarten (opstartscherm '{window.Title}'). Gebruik wait_for met de naam (timeout 30) en start het niet opnieuw; druk geen toetsen voordat het hoofdvenster er is.", window, display);
         WaitForInputIdle(window.ProcessId);
+        await InputPause.WaitAsync(ct).ConfigureAwait(false);
         if (Win32.GetForegroundWindow() != window.Handle) WindowManager.Activate(window.Handle);
         // Apps such as Windows 11 Notepad restore previous tabs after the window appears; typing before
         // that lands in the wrong document. Wait until the title has settled.
         var final = await WaitForStableTitleAsync(window.Handle, ct).ConfigureAwait(false) ?? window;
+        await InputPause.WaitAsync(ct).ConfigureAwait(false);
         if (Win32.GetForegroundWindow() != final.Handle) WindowManager.Activate(final.Handle);
         var msg = $"{display} is geopend en actief: '{final.Title}'.";
         if (LooksLikeExistingDocument(final.Title, display))

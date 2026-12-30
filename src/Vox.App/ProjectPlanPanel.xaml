@@ -29,7 +29,7 @@
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <Button x:Name="NewPlanButton" Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="Nieuw plan" />
-                <Button x:Name="EarlierButton" Style="{StaticResource IconButton}" Content="&#xE81C;" ToolTip="Alle plannen van dit project" />
+                <Button x:Name="EarlierButton" Style="{StaticResource IconButton}" Content="&#xE81C;" ToolTip="Alle plannen van dit gesprek" />
                 <Button x:Name="CollapseButton" Style="{StaticResource IconButton}" Content="&#xE76C;" ToolTip="Plan inklappen" />
             </StackPanel>
         </Grid>
@@ -86,6 +86,9 @@
                 </Button>
             </StackPanel>
         </Grid>
+
+        <TextBlock x:Name="ReadingText" Grid.Row="1" Margin="14,10,14,0" Style="{StaticResource SmallHint}" FontSize="13.5" Visibility="Collapsed"
+                   Text="Dit gesprek uit Claude Code heeft geen plan in Vox. Ga je er in Vox mee verder, dan kun je er een maken." />
 
         <!-- No plan yet, or a new one -->
         <StackPanel x:Name="NewView" Grid.Row="1" Margin="14,10,14,10">

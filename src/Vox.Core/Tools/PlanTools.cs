@@ -4,7 +4,7 @@ using Vox.Core.Claude;
 namespace Vox.Core.Tools;
 
 /// <summary>In a project: Claude writes a plan, ticks off its steps and changes it. The user sees it beside the chat.</summary>
-public sealed class PlanTools(Func<string?> folder, PlanSync sync)
+public sealed class PlanTools(Func<PlanPlace?> place, PlanSync sync)
 {
     public const string Make = "make_plan", Step = "plan_step", Edit = "change_plan", Show = "show_plan";
     private const string Doing = "bezig", Done = "klaar", Skipped = "overgeslagen", Open = "open";
@@ -54,18 +54,18 @@ public sealed class PlanTools(Func<string?> folder, PlanSync sync)
                     ("title", "STRING", "Nieuwe omschrijving; leeg: blijft zo.", false),
                     ("detail", "STRING", "Nieuwe toelichting; leeg: blijft zo.", false))),
             _ => "plan aanpassen", ChangePlan);
-        Add(Show, "Toon het plan van dit project zoals het nu is.", ToolRegistry.Schema(), _ => "plan bekijken", _ => ShowPlan());
+        Add(Show, "Toon het plan van dit gesprek zoals het nu is.", ToolRegistry.Schema(), _ => "plan bekijken", _ => ShowPlan());
     }
 
     /// <summary>The step as the user knows it: the numbers on screen are not the codes.</summary>
     private string NameOf(string step) =>
-        folder() is { } project && ProjectPlans.Load(project).Active?.Step(step) is { } s ? $"“{s.Title}”" : "stap";
+        place() is { } here && ProjectPlans.Load(here).Active?.Step(step) is { } s ? $"“{s.Title}”" : "stap";
 
     private const string NoProject = "Er is geen project open.", NoPlan = $"Er is nog geen plan. Maak er een met {Make}.";
 
     internal ToolResult MakePlan(JsonObject a)
     {
-        if (folder() is not { } project) return ToolResult.Fail(NoProject);
+        if (place() is not { } here) return ToolResult.Fail(NoProject);
         var plan = new ProjectPlan { Title = ProjectPlan.OneLine(Str(a, "title")), Goal = Str(a, "goal").Trim() };
         foreach (var s in (a["steps"] as JsonArray ?? []).OfType<JsonObject>())
             if (Str(s, "title").Trim().Length > 0) plan.Add(Str(s, "title"), Str(s, "detail"));
@@ -74,7 +74,7 @@ public sealed class PlanTools(Func<string?> folder, PlanSync sync)
         if (plan.Steps.Count > MaxSteps) return ToolResult.Fail($"Een plan heeft hoogstens {MaxSteps} stappen; neem kleine stappen samen.");
         bool replace = a["replace"] is JsonValue v && v.TryGetValue<bool>(out var yes) && yes;
         ProjectPlan? busy = null;
-        var error = ProjectPlans.Change(project, byUser: false, book =>
+        var error = ProjectPlans.Change(here, byUser: false, book =>
         {
             if (!replace && book.Active is { IsFinished: false, Steps.Count: > 0 } open) { busy = open; return false; }
             book.Start(plan);
@@ -151,8 +151,8 @@ public sealed class PlanTools(Func<string?> folder, PlanSync sync)
 
     internal ToolResult ShowPlan()
     {
-        if (folder() is not { } project) return ToolResult.Fail(NoProject);
-        if (ProjectPlans.Load(project).Active is not { } plan) return ToolResult.Success(NoPlan);
+        if (place() is not { } here) return ToolResult.Fail(NoProject);
+        if (ProjectPlans.Load(here).Active is not { } plan) return ToolResult.Success(NoPlan);
         sync.Told(plan, plan);
         return ToolResult.Success(plan.Describe());
     }
@@ -160,10 +160,10 @@ public sealed class PlanTools(Func<string?> folder, PlanSync sync)
     /// <param name="change">Changes the plan; returns why it cannot (then nothing is stored).</param>
     private ToolResult Change(Func<ProjectPlan, string?> change, Func<ProjectPlan, string> done)
     {
-        if (folder() is not { } project) return ToolResult.Fail(NoProject);
+        if (place() is not { } here) return ToolResult.Fail(NoProject);
         ProjectPlan? before = null, after = null;
         string? problem = NoPlan;
-        var error = ProjectPlans.Change(project, byUser: false, book =>
+        var error = ProjectPlans.Change(here, byUser: false, book =>
         {
             if (book.Active is not { } plan) return false;
             before = plan.Copy();

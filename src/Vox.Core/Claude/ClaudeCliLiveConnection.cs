@@ -324,8 +324,10 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
                 {
                     if (_conversation is not null && ClaudeProject.NeedsFork(_project.Folder, _account, _conversation)) _copy = _conversation;
                     ClaudeProject.SaveConversation(_project.Folder, _account, session, replaces: _conversation);
+                    var before = _conversation;
                     _conversation = session;
                     _transcript?.SetConversation(session);
+                    ProjectPlans.Rename(_project.Folder, before, session);
                 }
                 break;
             case "system" when (string?)ev["subtype"] == "compact_boundary":
@@ -411,6 +413,10 @@ public sealed class ClaudeCliLiveConnection : ILiveConnection, IVoiceSink
         var tool = (string?)request["tool_name"] ?? "";
         var input = request["input"] as JsonObject;
         var decision = ClaudePermissions.Decide(_project.Folder, tool, input, (string?)request["decision_reason_type"]);
+        // The user is deciding whether to interrupt Vox: until then Claude's own steps wait too.
+        try { await Vox.Automation.InputPause.WaitAsync().ConfigureAwait(false); }
+        catch (Vox.Automation.InputInterruptedException) { }
+        catch (OperationCanceledException) { decision = new PermissionDecision.Deny("De gebruiker heeft Vox onderbroken."); }
         JsonObject response;
         switch (decision)
         {

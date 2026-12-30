@@ -15,18 +15,23 @@ namespace Vox.App;
 public partial class ConfirmWindow : Window
 {
     private readonly Action<bool> _answer;
+    private readonly Action _typed;
+    private bool _watchKeys; // the user interrupted Vox: typing elsewhere meanwhile matters for going on
     private readonly Native.LowLevelKeyboardProc _proc;
     private readonly DispatcherTimer _countdown;
     private IntPtr _hook;
     private IntPtr _hwnd;
     private DateTime _expiresUtc;
+    private string _noAnswer = "";
     private bool _open;
     private bool _keys = true; // this question can be answered with Enter and Esc
     private int _swallowUp; // the key-up of the Enter/Esc that answered is swallowed too
 
-    public ConfirmWindow(Action<bool> answer)
+    /// <param name="typed">The user typed in another program while Vox asked whether it must stop.</param>
+    public ConfirmWindow(Action<bool> answer, Action typed)
     {
         InitializeComponent();
+        _typed = typed;
         _answer = answer;
         _proc = HookProc; // keep the delegate alive
         YesButton.Click += (_, _) => Answer(true);
@@ -49,18 +54,20 @@ public partial class ConfirmWindow : Window
     {
         if (prompt is null) { ClosePopup(); return; }
         TitleText.Text = prompt.Title;
-        WhatText.Text = "Vox wil: " + prompt.What + ".";
+        WhatText.Text = prompt.Sentence;
         VoiceText.Visibility = prompt.Voice ? Visibility.Visible : Visibility.Collapsed;
         YesText.Text = prompt.Yes;
         NoText.Text = prompt.No;
         YesKey.Visibility = NoKey.Visibility = prompt.Keys ? Visibility.Visible : Visibility.Collapsed;
         _keys = prompt.Keys;
+        _watchKeys = prompt.IsInterrupt;
+        _noAnswer = prompt.NoAnswer;
         _expiresUtc = prompt.ExpiresUtc;
         UpdateCountdown();
         _open = true;
         if (!IsVisible) Show();
         Reposition();
-        if (_keys) InstallHook();
+        if (_keys || _watchKeys) InstallHook();
         _countdown.Start();
         System.Media.SystemSounds.Asterisk.Play();
     }
@@ -96,7 +103,7 @@ public partial class ConfirmWindow : Window
     {
         var left = _expiresUtc - DateTime.UtcNow;
         if (left < TimeSpan.Zero) left = TimeSpan.Zero;
-        CountdownText.Text = $"Geen antwoord binnen {(int)left.TotalMinutes}:{left.Seconds:00}, dan gebeurt het niet.";
+        CountdownText.Text = $"Geen antwoord binnen {(int)left.TotalMinutes}:{left.Seconds:00}, {_noAnswer}.";
     }
 
     /// <summary>Centred a little above the middle of the screen the user works on.</summary>
@@ -134,6 +141,7 @@ public partial class ConfirmWindow : Window
             int msg = wParam.ToInt32();
             bool down = msg is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN;
             bool up = msg is Native.WM_KEYUP or Native.WM_SYSKEYUP;
+            if (_open && _watchKeys && down && (k.flags & Native.LLKHF_INJECTED) == 0) _typed();
             if ((k.flags & Native.LLKHF_INJECTED) == 0 && k.vkCode is VK_RETURN or VK_ESCAPE)
             {
                 if (up && _swallowUp == k.vkCode)

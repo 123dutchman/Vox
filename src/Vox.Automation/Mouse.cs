@@ -33,7 +33,7 @@ public static class MouseInput
     {
         var input = new Win32.INPUT { type = INPUT_MOUSE };
         input.U.mi = new Win32.MOUSEINPUT { dwFlags = 0, dwExtraInfo = Win32.VoxInputTag };
-        try { Send(input); } catch { }
+        try { SendNow(input); } catch { }
     }
 
     /// <summary>
@@ -84,7 +84,8 @@ public static class MouseInput
         };
         for (int i = 0; i < clicks; i++)
         {
-            Send(Button(down), Button(up));
+            // With the place again: the user's hand may have moved the pointer since (see InputPause).
+            Send(Move(p), Button(down), Button(up));
             if (i < clicks - 1) await Task.Delay(Math.Min(60, (int)GetDoubleClickTime() / 4), ct).ConfigureAwait(false);
         }
     }
@@ -112,7 +113,8 @@ public static class MouseInput
         try { GlideAsync(path[0], ct).GetAwaiter().GetResult(); } catch (OperationCanceledException) { return; }
         Send(Move(path[0]));
         Thread.Sleep(40);
-        Send(Button(down));
+        bool broken = false;
+        Send(Move(path[0]), Button(down));
         try
         {
             Thread.Sleep(holdMs); // drag-and-drop needs a short hold before moving
@@ -121,15 +123,17 @@ public static class MouseInput
             for (int i = 0; i < steps.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
+                if (InputPause.Active) { broken = true; break; }
                 Send(Move(steps[i]));
                 due += perMove;
                 // Stand still on a corner: drawing apps that smooth the stroke (Photoshop) would otherwise round it off.
                 if (corners.Contains(i)) due += pace!.Value.CornerDwellMs;
                 while (sw.Elapsed.TotalMilliseconds < due) Thread.SpinWait(200);
             }
-            Thread.Sleep(pace?.EndHoldMs ?? 30); // let smoothing catch up with the last point before releasing
+            if (!broken) Thread.Sleep(pace?.EndHoldMs ?? 30); // let smoothing catch up with the last point before releasing
         }
-        finally { Send(Button(up)); }
+        finally { SendNow(Button(up)); }
+        if (broken) throw InputPause.BrokenDrag();
     }, CancellationToken.None);
 
     /// <summary>How fast a drawing stroke moves: slow enough for apps that smooth strokes, with a pause on each corner.</summary>
@@ -188,13 +192,25 @@ public static class MouseInput
             (MouseButton.Middle, true) => MIDDLEDOWN, (MouseButton.Middle, false) => MIDDLEUP,
             (_, true) => LEFTDOWN, _ => LEFTUP,
         };
-        Send(Button(flag));
+        lock (Held) if (down) Held.Add(button); else Held.Remove(button);
+        if (down) Send(Button(flag)); else SendNow(Button(flag)); // letting go never waits
+    }
+
+    private static readonly HashSet<MouseButton> Held = [];
+
+    /// <summary>Lets go of a button that <see cref="Press"/> held down. True when there was one.</summary>
+    internal static bool ReleaseHeld()
+    {
+        MouseButton[] held;
+        lock (Held) held = [.. Held];
+        foreach (var button in held)
+            try { Press(button, down: false); } catch (InvalidOperationException) { }
+        return held.Length > 0;
     }
 
     /// <summary>Scrolls at <paramref name="p"/>; positive notches = up / right.</summary>
     public static void Scroll(Point p, int notches, bool horizontal = false)
     {
-        Send(Move(p));
         var input = new Win32.INPUT { type = INPUT_MOUSE };
         input.U.mi = new Win32.MOUSEINPUT
         {
@@ -202,7 +218,7 @@ public static class MouseInput
             dwFlags = horizontal ? HWHEEL : WHEEL,
             dwExtraInfo = Win32.VoxInputTag,
         };
-        Send(input);
+        Send(Move(p), input);
     }
 
     private static Win32.INPUT Move(Point p)
@@ -226,7 +242,9 @@ public static class MouseInput
         return input;
     }
 
-    private static void Send(params Win32.INPUT[] inputs)
+    private static void Send(params Win32.INPUT[] inputs) => InputPause.Run(() => SendNow(inputs));
+
+    private static void SendNow(params Win32.INPUT[] inputs)
     {
         uint sent = Win32.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Win32.INPUT>());
         if (sent != inputs.Length) throw KeyboardInput.InputRefused(Marshal.GetLastWin32Error());

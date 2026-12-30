@@ -12,6 +12,8 @@ public sealed class ProjectPlansTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "vox-plan-" + Guid.NewGuid().ToString("N"));
     private readonly string _folder;
+    private string? _chat = "c1";
+    private PlanPlace Here => new(_folder, _chat);
     private readonly PlanSync _sync;
     private readonly PlanTools _tools;
 
@@ -20,8 +22,8 @@ public sealed class ProjectPlansTests : IDisposable
         _folder = Path.Combine(_dir, "project");
         Directory.CreateDirectory(_folder);
         ProjectPlans.StoreDirOverride = Path.Combine(_dir, "store");
-        _sync = new(() => _folder);
-        _tools = new(() => _folder, _sync);
+        _sync = new(() => Here);
+        _tools = new(() => Here, _sync);
     }
 
     public void Dispose()
@@ -31,10 +33,10 @@ public sealed class ProjectPlansTests : IDisposable
     }
 
     private static JsonObject J(string json) => JsonNode.Parse(json)!.AsObject();
-    private ProjectPlan Plan => ProjectPlans.Load(_folder).Active!;
+    private ProjectPlan Plan => ProjectPlans.Load(Here).Active!;
     private ToolResult Make(string extra = "") => _tools.MakePlan(J("""{"title":"Export","goal":"Klanten als CSV","steps":[{"title":"Knop"},{"title":"Bestand maken","detail":"UTF-8"},{"title":"Testen"}]""" + extra + "}"));
     private ToolResult Set(string step, string status, string note = "") => _tools.SetStep(new JsonObject { ["step"] = step, ["status"] = status, ["note"] = note });
-    private void User(Action<ProjectPlan> change) => Assert.Null(ProjectPlans.Change(_folder, true, b => { change(b.Active!); return true; }));
+    private void User(Action<ProjectPlan> change) => Assert.Null(ProjectPlans.Change(Here, true, b => { change(b.Active!); return true; }));
 
     [Fact]
     public void Makes_a_plan_and_ticks_it_off()
@@ -111,7 +113,7 @@ public sealed class ProjectPlansTests : IDisposable
         User(p => p.Steps.Reverse());
         Assert.Contains("de volgorde is veranderd", _sync.ForRequest(false));
         Assert.Contains("loopt dit plan", _sync.ForRequest(fresh: true)); // a new conversation gets the whole plan
-        ProjectPlans.Change(_folder, true, b => { b.Plans.Clear(); b.ActiveId = null; return true; });
+        ProjectPlans.Change(Here, true, b => { b.Plans.Clear(); b.ActiveId = null; return true; });
         Assert.Contains("weggehaald", _sync.ForRequest(false));
         Assert.Null(_sync.ForRequest(false));
     }
@@ -123,7 +125,7 @@ public sealed class ProjectPlansTests : IDisposable
         foreach (var s in new[] { "s1", "s2", "s3" }) Set(s, "klaar");
         Assert.Null(_sync.ForRequest(fresh: true));
         Assert.True(Make().Ok); // and a new one may follow
-        Assert.Equal(2, ProjectPlans.Load(_folder).Plans.Count);
+        Assert.Equal(2, ProjectPlans.Load(Here).Plans.Count);
     }
 
     [Fact]
@@ -137,7 +139,7 @@ public sealed class ProjectPlansTests : IDisposable
         Assert.Equal(first, Plan.Id);
         Assert.True(Make(""","replace":true""").Ok);
         Assert.NotEqual(first, Plan.Id);
-        Assert.Contains(ProjectPlans.Load(_folder).Plans, p => p.Id == first);
+        Assert.Contains(ProjectPlans.Load(Here).Plans, p => p.Id == first);
     }
 
     [Fact]
@@ -158,7 +160,7 @@ public sealed class ProjectPlansTests : IDisposable
         Make();
         var file = ProjectPlans.FileOf(_folder);
         File.WriteAllText(file, "{ kapot");
-        Assert.NotNull(ProjectPlans.Change(_folder, true, b => { b.Start(new ProjectPlan()); return true; }));
+        Assert.NotNull(ProjectPlans.Change(Here, true, b => { b.Start(new ProjectPlan()); return true; }));
         Assert.False(Make().Ok);
         Assert.Equal("{ kapot", File.ReadAllText(file));
     }
@@ -190,5 +192,92 @@ public sealed class ProjectPlansTests : IDisposable
             Assert.False(ScreenControl.Operates(name)); // the mouse stays the user's
             Assert.False(ScreenFreshness.Invalidates(name, []));
         }
+    }
+
+    [Fact]
+    public void Each_conversation_has_its_own_plan()
+    {
+        Make();
+        var first = Plan.Id;
+        _chat = "c2";
+        Assert.Null(ProjectPlans.Load(Here).Active);
+        Assert.Contains("nog geen plan", _tools.ShowPlan().Message);
+        Assert.False(Set("s1", "klaar").Ok);
+        Assert.Null(_sync.ForRequest(fresh: true));
+        Assert.True(Make().Ok); // the unfinished plan of the other one is not in the way
+        Set("s1", "klaar");
+        _chat = "c1";
+        Assert.Equal(first, Plan.Id);
+        Assert.Equal(0, Plan.DoneCount);
+        Assert.Contains("loopt dit plan", _sync.ForRequest(fresh: true));
+    }
+
+    [Fact]
+    public void A_plan_moves_along_when_a_new_conversation_starts()
+    {
+        _chat = null;
+        Make();
+        var id = Plan.Id;
+        ProjectPlans.Rename(_folder, null, "c9");
+        Assert.Null(ProjectPlans.Load(Here).Active);
+        _chat = "c9";
+        Assert.Equal(id, Plan.Id);
+        ProjectPlans.Rename(_folder, "c9", "c10"); // a copy got its own id
+        _chat = "c10";
+        Assert.Equal(id, Plan.Id);
+        ProjectPlans.Rename(_folder, null, "c10"); // nothing there: nothing lost
+        Assert.Equal(id, Plan.Id);
+    }
+
+    [Fact]
+    public void A_new_conversation_never_shows_the_plan_of_one_that_was_left()
+    {
+        _chat = null;
+        Make();
+        var id = Plan.Id;
+        ProjectPlans.LeaveNew(_folder);
+        Assert.Null(ProjectPlans.Load(Here).Active);
+        Assert.Equal(id, Assert.Single(ProjectPlans.Loose(_folder)).Id);
+        _chat = "c3";
+        Assert.Null(ProjectPlans.Adopt(Here, id));
+        Assert.Equal(id, Plan.Id);
+        Assert.Empty(ProjectPlans.Loose(_folder));
+    }
+
+    [Fact]
+    public void Plans_of_the_first_version_are_kept_without_a_conversation()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(ProjectPlans.FileOf(_folder))!);
+        File.WriteAllText(ProjectPlans.FileOf(_folder), """{"ActiveId":"a","Plans":[{"Id":"a","Title":"Oud","Steps":[{"Id":"s1","Title":"Een","Status":"Done"}],"LastNumber":1}]}""");
+        Assert.Null(ProjectPlans.Load(Here).Active);
+        Make(); // rewrites the file
+        var old = Assert.Single(ProjectPlans.Loose(_folder));
+        Assert.Equal(("Oud", PlanStatus.Done), (old.Title, old.Steps[0].Status));
+        Assert.Equal("Export", Plan.Title);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Going_back_takes_the_plan_of_then_along(bool undone)
+    {
+        var start = DateTime.UtcNow;
+        Thread.Sleep(20);
+        Make();
+        Set("s1", "klaar", "eerste");
+        Thread.Sleep(20);
+        var request = DateTime.UtcNow;
+        Thread.Sleep(20);
+        Set("s2", "klaar", "tweede");
+        Set("s3", "bezig");
+        ProjectPlans.Rewind(_folder, "c1", "c2", request, undone);
+        Assert.Equal(PlanStatus.Doing, Plan.Steps[2].Status); // the old conversation stays as it was
+        var old = Plan.Id;
+        _chat = "c2";
+        Assert.NotEqual(old, Plan.Id);
+        Assert.Equal([PlanStatus.Done, undone ? PlanStatus.Todo : PlanStatus.Done, PlanStatus.Todo], Plan.Steps.Select(s => s.Status));
+        ProjectPlans.Rewind(_folder, "c1", "c4", start, undone); // before the plan was made
+        _chat = "c4";
+        Assert.Null(ProjectPlans.Load(Here).Active);
     }
 }

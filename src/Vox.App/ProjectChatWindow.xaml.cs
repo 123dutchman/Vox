@@ -192,6 +192,7 @@ public partial class ProjectChatWindow : Window
         catch (Exception ex) { Notice("Gesprek openen: " + ex.Message); UpdateConversationTitle(); return; }
         if (read != _reading) return; // something else was opened meanwhile
         (_view, _viewed) = (view, c);
+        PlanPanel.SetReading(true);
         ViewBannerText.Text = "Uit Claude Code, om te lezen. Typ hieronder om in een kopie verder te gaan.";
         ViewBanner.Visibility = Visibility.Visible;
         Rebuild();
@@ -203,6 +204,7 @@ public partial class ProjectChatWindow : Window
         _reading++;
         if (_view is null) { UpdateConversationTitle(); return; }
         (_view, _viewed) = (null, null);
+        PlanPanel.SetReading(false);
         ViewBanner.Visibility = Visibility.Collapsed;
         Rebuild();
     }

@@ -3,9 +3,9 @@ using System.Text.RegularExpressions;
 
 namespace Vox.Core.Claude;
 
-public enum MdInlineKind { Text, Bold, Italic, BoldItalic, Code, Link, Strike }
+public enum MdInlineKind { Text, Bold, Italic, BoldItalic, Code, Link, Strike, Image }
 
-/// <summary>A piece of a line; for a link <paramref name="Url"/> says where it goes.</summary>
+/// <summary>A piece of a line; for a link <paramref name="Url"/> says where it goes, for an image where it is.</summary>
 public sealed record MdInline(MdInlineKind Kind, string Text, string? Url = null);
 
 public abstract record MdBlock;
@@ -166,6 +166,7 @@ public static class Markdown
             {
                 var url = m.Groups["url"].Value.Trim('<', '>');
                 var label = m.Groups["label"].Value;
+                if (m.Value[0] == '!') { parts.Add(new MdInline(MdInlineKind.Image, label.Trim(), url)); continue; }
                 parts.Add(new MdInline(MdInlineKind.Link, label.Length > 0 ? label.Replace("`", "").Replace("**", "") : url, url));
             }
             else if (m.Groups["auto"].Success) parts.Add(new MdInline(MdInlineKind.Link, m.Value, m.Value));
@@ -190,7 +191,8 @@ public static class Markdown
     /// <param name="spoken">For the voice: without code blocks and tables, which nobody wants to hear.</param>
     public static string Plain(string text, bool spoken = false)
     {
-        static string T(IReadOnlyList<MdInline> parts) => string.Concat(parts.Select(p => p.Text));
+        string T(IReadOnlyList<MdInline> parts) => string.Concat(parts.Select(p =>
+            p.Kind != MdInlineKind.Image ? p.Text : spoken ? "" : p.Text.Length > 0 ? $"[beeld: {p.Text}]" : "[beeld]"));
         var sb = new StringBuilder();
         MdBlock? previous = null;
         foreach (var block in Parse(text))

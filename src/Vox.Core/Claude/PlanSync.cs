@@ -4,12 +4,12 @@ namespace Vox.Core.Claude;
 /// Keeps Claude's idea of the plan equal to the user's: remembers the plan as Claude last saw it, and says what the
 /// user changed since. It compares, so a step cancelled and put back again is no news.
 /// </summary>
-public sealed class PlanSync(Func<string?> folder)
+public sealed class PlanSync(Func<PlanPlace?> place)
 {
     private readonly object _sync = new();
     private ProjectPlan? _known;
 
-    private ProjectPlan? Active() => folder() is { } project ? ProjectPlans.Load(project).Active : null;
+    private ProjectPlan? Active() => place() is { } here ? ProjectPlans.Load(here).Active : null;
 
     /// <summary>The next request tells Claude the whole plan again.</summary>
     public void Forget() { lock (_sync) _known = null; }
@@ -32,7 +32,7 @@ public sealed class PlanSync(Func<string?> folder)
             {
                 _known = plan;
                 return plan.IsFinished || plan.Steps.Count == 0 ? null
-                    : "In dit project loopt dit plan. De gebruiker ziet het in Vox en kan het aanpassen; dit is de stand van nu. Ga er alleen mee verder als de vraag van de gebruiker daarover gaat.\n" + plan.Describe();
+                    : "In dit gesprek loopt dit plan. De gebruiker ziet het in Vox en kan het aanpassen; dit is de stand van nu. Ga er alleen mee verder als de vraag van de gebruiker daarover gaat.\n" + plan.Describe();
             }
             return Changes(plan) is { } changes ? $"De gebruiker heeft het plan aangepast: {changes}\nHoud je aan de stand van nu:\n{plan.Describe()}" : null;
         }

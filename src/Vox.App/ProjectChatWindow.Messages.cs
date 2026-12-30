@@ -41,7 +41,7 @@ public partial class ProjectChatWindow
     private FrameworkElement Answer(ProjectEntry e)
     {
         var root = new StackPanel { Background = Brushes.Transparent, Margin = new Thickness(0, 10, 0, 2) };
-        root.Children.Add(MarkdownView.Build(e.Text, _transcript.Folder, TextSize));
+        root.Children.Add(MarkdownView.Build(e.Text, _transcript.Folder, TextSize, ShowPicture));
         var actions = Actions(root, e, right: false);
         actions.Children.Insert(0, CopyAction(e.Text));
         return root;

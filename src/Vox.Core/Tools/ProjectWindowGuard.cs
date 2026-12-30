@@ -41,6 +41,13 @@ public static class ProjectWindowGuard
     /// <summary>Why a click or stroke at this screen point may not happen (null: it may).</summary>
     public static string? PointProblem(Point p) => WindowProblem(WindowManager.WindowAt(p), $"het venster op {p.X},{p.Y}");
 
+    /// <summary>A window of the program under test; also asked when Claude may use the whole computer.</summary>
+    internal static bool IsOfProject(IntPtr window, string folder, int cliPid)
+    {
+        int pid = WindowManager.ProcessOf(window);
+        return pid != 0 && !WindowManager.IsOwnWindow(window) && IsProjectProcess(pid, folder, cliPid);
+    }
+
     private static string? WindowProblem(IntPtr window, string which)
     {
         var rules = _rules;

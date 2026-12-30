@@ -147,10 +147,12 @@ public static class UiTools
                 string? splash = null;
                 using var watcher = new ChangeWatcher();
                 bool searchingText = false; // the program is there but the text is not readable (yet)
+                bool? readable = null; // whether Vox can read text in this window at all
                 var before = WindowManager.ListWindows().Select(w => w.Handle).ToHashSet();
                 var tried = new HashSet<IntPtr>();
                 while (sw.Elapsed.TotalSeconds < timeout)
                 {
+                    await InputPause.WaitAsync(ct).ConfigureAwait(false);
                     // A program that opens its window behind the others (Windows' foreground lock) is not seen by the
                     // user nor by Vox: bring a matching window to the front once.
                     if (ComputerTools.BehindWindow(q, before) is { } behind && tried.Add(behind.Handle))
@@ -182,8 +184,11 @@ public static class UiTools
                     // Some programs (Photoshop, games, canvas web apps) do not expose their text to Vox: then waiting for
                     // the text only ends at the timeout. When the screen has shown nothing new for a while, stop.
                     watcher.Poll();
-                    if (searchingText && splash is null && !ComputerTools.ProgramStarting() && sw.ElapsedMilliseconds >= GiveUpWhenCalmMs && watcher.CalmMs >= GiveUpWhenCalmMs)
-                        return ToolResult.Fail($"'{text}' is niet gevonden en het scherm verandert al {watcher.CalmMs / 1000} s niet meer. Mogelijk staat het er wel, maar kan Vox de tekst in dit programma niet lezen: kijk op het schermbeeld en klik er zo nodig op met click_at.");
+                    long calm = Math.Min(watcher.CalmMs, sw.ElapsedMilliseconds);
+                    if (searchingText && splash is null && calm >= GiveUpUnreadableMs && !ComputerTools.ProgramStarting()
+                        && (calm >= GiveUpWhenCalmMs || (!LoadingSigns.Busy(WindowManager.ForegroundHandle())
+                            && !(readable ??= await uia.ShowsTextAsync(UiAutomation.MainWindowOf(WindowManager.ForegroundHandle()), ct).ConfigureAwait(false)))))
+                        return ToolResult.Fail($"'{text}' is niet gevonden en het scherm verandert al {calm / 1000.0:0.#} s niet meer. Mogelijk staat het er wel, maar kan Vox de tekst in dit programma niet lezen: kijk op het schermbeeld en klik er zo nodig op met click_at.");
                     await Task.Delay(250, ct).ConfigureAwait(false);
                 }
                 return ToolResult.Fail(splash is not null
@@ -265,6 +270,8 @@ public static class UiTools
 
     /// <summary>wait_for on text: give up once the screen has been calm this long without the text turning up.</summary>
     internal const int GiveUpWhenCalmMs = 5000;
+    /// <summary>The same in a window whose text Vox cannot read (Photoshop, a drawing web app): it will not turn up.</summary>
+    internal const int GiveUpUnreadableMs = 2500;
 
     internal const int ImplicitWaitMs = 3000, StableGiveUpMs = 1200, StrongMatch = 70;
 

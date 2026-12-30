@@ -16,7 +16,7 @@ internal sealed class ScreenControl
     /// <summary>Tools that leave the mouse and keyboard alone. (A computer_use task says itself when it works.)</summary>
     private static readonly HashSet<string> HandsOff =
         ["look_at_screen", "list_windows", "get_ui_elements", "wait", "wait_for", "recall", "remember", "forget",
-         "list_flows", "save_flow", "flow_result", "make_plan", "plan_step", "change_plan", "show_plan",
+         "list_flows", "save_flow", "flow_result", "make_plan", "plan_step", "change_plan", "show_plan", "save_screenshot",
          "computer_use_task", "computer_use_continue", "computer_use_stop"];
 
     private long _lastTicks; // last screen step (start or result); 0: none since the request or Claude's own last step

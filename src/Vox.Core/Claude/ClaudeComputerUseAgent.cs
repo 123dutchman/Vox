@@ -17,7 +17,7 @@ public sealed class ClaudeComputerUseAgent : IComputerUseAgent
     private readonly ClaudeChat _chat;
     private readonly ToolExecutor _executor;
     private readonly Func<CancellationToken, Task<byte[]?>> _screenshot;
-    private readonly Stopwatch _clock = new();
+    private readonly TaskClock _clock = new();
     private int _steps;
 
     public int MaxSteps { get; init; } = 40;
@@ -57,9 +57,8 @@ public sealed class ClaudeComputerUseAgent : IComputerUseAgent
 
     private async Task<ComputerUseResult> RunAsync(List<BetaContentBlockParam> content, CancellationToken ct)
     {
-        var remaining = TimeLimit - _clock.Elapsed;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(remaining > TimeSpan.Zero ? remaining : TimeSpan.FromSeconds(1));
+        _ = _clock.CancelAfterAsync(limit, TimeLimit);
         bool overLimit = false;
         try
         {

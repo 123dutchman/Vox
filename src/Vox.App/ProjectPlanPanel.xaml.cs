@@ -10,7 +10,7 @@ using Vox.Core.Claude;
 namespace Vox.App;
 
 /// <summary>
-/// The plan of the project beside the chat: Claude ticks off its steps, the user can tick, change, add, move and cancel
+/// The plan of the conversation beside the chat: Claude ticks off its steps, the user can tick, change, add, move and cancel
 /// them at any time. What the user changes reaches Claude by itself (<see cref="PlanSync"/>).
 /// </summary>
 public partial class ProjectPlanPanel : UserControl
@@ -19,6 +19,7 @@ public partial class ProjectPlanPanel : UserControl
     private string? _folder;
     private PlanBook _book = new();
     private bool _creating;      // "Nieuw plan" shows while there is a plan
+    private bool _reading;       // the chat shows a conversation of Claude Code, which has no plan in Vox
     private bool _busy;
     private StepEditor? _editor; // the step being changed; stays open when Claude ticks off another one
 
@@ -38,7 +39,7 @@ public partial class ProjectPlanPanel : UserControl
     public event Action? ProgressChanged;
 
     /// <summary>"3/7", or null without a plan.</summary>
-    public string? Progress => _book.Active is { TotalCount: > 0 } p ? $"{p.DoneCount}/{p.TotalCount}" : null;
+    public string? Progress => !_reading && _book.Active is { TotalCount: > 0 } p ? $"{p.DoneCount}/{p.TotalCount}" : null;
 
     public ProjectPlanPanel()
     {
@@ -74,7 +75,18 @@ public partial class ProjectPlanPanel : UserControl
         {
             if (_busy != session.ProjectTranscript.Busy) { _busy = !_busy; Render(); }
         });
+        // Another conversation: it has its own plan.
+        session.ProjectTranscript.Reset += () => Dispatcher.BeginInvoke(StartOver);
         Reload();
+    }
+
+    /// <summary>The chat shows a conversation of Claude Code to read, or goes back to that of Vox.</summary>
+    public void SetReading(bool reading)
+    {
+        if (_reading == reading) return;
+        _reading = reading;
+        Render();
+        ProgressChanged?.Invoke();
     }
 
     /// <summary>The project may have changed.</summary>
@@ -82,7 +94,12 @@ public partial class ProjectPlanPanel : UserControl
     {
         var folder = _session?.ProjectFolder;
         if (_folder is not null && string.Equals(folder, _folder, StringComparison.OrdinalIgnoreCase)) return;
-        _folder = folder;
+        StartOver();
+    }
+
+    private void StartOver()
+    {
+        _folder = _session?.ProjectFolder;
         _creating = false;
         _editor = null;
         CloseTitleEditor();
@@ -95,7 +112,7 @@ public partial class ProjectPlanPanel : UserControl
     private void Load()
     {
         var was = _book.ActiveId;
-        _book = _folder is null ? new() : ProjectPlans.Load(_folder);
+        _book = _session?.PlanPlace is { } place ? ProjectPlans.Load(place) : new();
         if (_book.ActiveId != was)
         {
             // Another plan, perhaps the one just asked for.
@@ -111,8 +128,12 @@ public partial class ProjectPlanPanel : UserControl
     /// <summary>A change by the user. Claude hears of it through the session.</summary>
     private void Change(Func<PlanBook, bool> change)
     {
-        if (_folder is null) return;
-        var error = ProjectPlans.Change(_folder, byUser: true, change);
+        if (_session?.PlanPlace is not { } place) return;
+        ShowError(ProjectPlans.Change(place, byUser: true, change));
+    }
+
+    private void ShowError(string? error)
+    {
         ErrorText.Text = "Opslaan is niet gelukt: " + error;
         ErrorText.Visibility = error is null ? Visibility.Collapsed : Visibility.Visible;
         Load();
@@ -132,10 +153,17 @@ public partial class ProjectPlanPanel : UserControl
     {
         var plan = _book.Active;
         bool create = plan is null || _creating;
+        ReadingText.Visibility = _reading ? Visibility.Visible : Visibility.Collapsed;
+        if (_reading)
+        {
+            PlanView.Visibility = NewView.Visibility = Visibility.Collapsed;
+            NewPlanButton.IsEnabled = EarlierButton.IsEnabled = false;
+            return;
+        }
         PlanView.Visibility = create ? Visibility.Collapsed : Visibility.Visible;
         NewView.Visibility = create ? Visibility.Visible : Visibility.Collapsed;
         NewView.IsEnabled = NewPlanButton.IsEnabled = _folder is not null;
-        EarlierButton.IsEnabled = _book.Plans.Count > 0;
+        EarlierButton.IsEnabled = _book.Plans.Count > 0 || _folder is not null && ProjectPlans.Loose(_folder).Count > 0;
         NewCancel.Visibility = plan is null ? Visibility.Collapsed : Visibility.Visible;
         AskButton.IsEnabled = !_busy;
         AskButton.ToolTip = _busy ? "Claude is nog bezig; wacht tot hij klaar is." : null;
@@ -285,7 +313,7 @@ public partial class ProjectPlanPanel : UserControl
 
     private ContextMenu StepMenu(ProjectPlan plan, PlanStep step)
     {
-        var menu = new ContextMenu { FontSize = 13.5 };
+        var menu = NewMenu();
         int at = plan.Steps.IndexOf(step);
         if (step.IsOpen) Item(menu, "Alleen deze stap nu doen", () => Send($"Voer nu alleen deze stap van het plan uit: “{step.Title}”. Stop daarna."), !_busy);
         if (step.Status is not (PlanStatus.Cancelled or PlanStatus.Skipped)) Item(menu, "Aanpassen", () => Edit(plan, step));
@@ -303,6 +331,9 @@ public partial class ProjectPlanPanel : UserControl
         Item(menu, "Verwijderen", () => ChangeStep(plan.Id, step.Id, (p, s) => p.Steps.Remove(s)));
         return menu;
     }
+
+    /// <summary>With the font of the panel: a menu takes that of the button it opens under, and the icon font has no letters.</summary>
+    private ContextMenu NewMenu() => new() { FontSize = 13.5, FontFamily = FontFamily };
 
     private static MenuItem Item(ItemsControl menu, object header, Action click, bool enabled = true)
     {
@@ -434,7 +465,7 @@ public partial class ProjectPlanPanel : UserControl
     private void ShowPlanMenu()
     {
         if (_book.Active is not { } plan) return;
-        var menu = new ContextMenu { FontSize = 13.5 };
+        var menu = NewMenu();
         Item(menu, "Naam en doel aanpassen", EditTitle);
         Item(menu, "Plan verwijderen…", () =>
         {
@@ -452,11 +483,12 @@ public partial class ProjectPlanPanel : UserControl
 
     private void ShowEarlier()
     {
-        var menu = new ContextMenu { FontSize = 13.5 };
+        var menu = NewMenu();
+        static string Line(ProjectPlan plan) => $"{plan.Title}  —  {plan.DoneCount} van {plan.TotalCount} klaar, {When.Short(plan.UpdatedUtc)}";
         foreach (var plan in _book.Plans.OrderByDescending(p => p.UpdatedUtc))
         {
             var id = plan.Id;
-            Item(menu, $"{plan.Title}  —  {plan.DoneCount} van {plan.TotalCount} klaar, {When.Short(plan.UpdatedUtc)}", () =>
+            Item(menu, Line(plan), () =>
             {
                 _creating = false;
                 Change(book =>
@@ -466,6 +498,14 @@ public partial class ProjectPlanPanel : UserControl
                     return true;
                 });
             }).IsChecked = id == _book.ActiveId;
+        }
+        var loose = _folder is null ? [] : ProjectPlans.Loose(_folder);
+        if (loose.Count > 0)
+        {
+            if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+            Item(menu, "Hoort nog bij geen gesprek; klik om hier te gebruiken:", () => { }, enabled: false);
+            foreach (var plan in loose)
+                Item(menu, Line(plan), () => { if (_session?.PlanPlace is { } place) ShowError(ProjectPlans.Adopt(place, plan.Id)); });
         }
         Open(menu, EarlierButton);
     }

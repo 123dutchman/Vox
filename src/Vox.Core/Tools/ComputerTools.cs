@@ -199,6 +199,7 @@ public static class ComputerTools
                     // Start must be closed first, or it takes the foreground back.
                     for (int i = 0; i < 10 && WindowManager.IsShellSearch(WindowManager.Foreground()); i++)
                         await Task.Delay(50, ct).ConfigureAwait(false);
+                    await InputPause.WaitAsync(ct).ConfigureAwait(false);
                     bool front = WindowManager.Activate(open.Handle);
                     if (!front)
                     {
@@ -305,20 +306,20 @@ public static class ComputerTools
         r.Add(new ToolDefinition
         {
             Name = "wait",
-            Description = "Wacht tot het scherm rustig is, bijv. na een klik die iets laat laden. Stopt vanzelf zodra er niets meer verandert, "
+            Description = "Wacht tot het scherm rustig is. Zelden nodig: na elke stap kijkt Vox zelf al of er iets laadt en maakt het schermbeeld pas als het klaar is. Alleen als dat beeld laat zien dat er nog iets laadt. Stopt vanzelf zodra er niets meer verandert, "
                 + "dus geef gerust een ruim maximum. Niet nodig na een geslaagde wait_for, en niet na acties waarbij het schermbeeld al het resultaat toont.",
             Parameters = Schema(("seconds", "NUMBER", "Maximaal aantal seconden (maximaal 10).", true)),
             Display = a => $"wachten tot het scherm rustig is (max {Int(a, "seconds", 1)} s)",
             Handler = async (a, ct) =>
             {
                 double s = Math.Clamp(Int(a, "seconds", 1), 0, 10);
-                var r = await ScreenSettle.WaitAsync(s, ct).ConfigureAwait(false);
+                var r = await ScreenWatch.Shared.WaitAsync(s, ct).ConfigureAwait(false);
                 return ToolResult.Success(r.Outcome switch
                 {
                     ScreenSettle.Outcome.Calm => $"Het scherm is rustig (na {r.ElapsedMs} ms).",
                     ScreenSettle.Outcome.NothingChanged => $"Er veranderde {r.ElapsedMs} ms lang niets op het scherm; niet langer gewacht. Wacht je op een programma dat start, gebruik dan wait_for.",
                     _ => $"{s:0} s gewacht; het scherm bleef veranderen.",
-                });
+                } + (r.Loading ? " Het venster lijkt nog te laden." : ""));
             },
         });
     }
@@ -351,7 +352,15 @@ public static class ComputerTools
     {
         var (name, at) = LastStart;
         if (name is null || DateTime.UtcNow - at > TimeSpan.FromSeconds(60)) return false;
-        return WindowManager.FindOpen(name) is not { } w || WindowManager.IsSplash(w.Handle);
+        if (WindowManager.FindOpen(name) is { } w) return WindowManager.IsSplash(w.Handle);
+        // Its window can have another name than the user typed: then it is there when a new program is in front.
+        return WindowManager.Foreground() is not { } fg || WindowManager.IsSplash(fg.Handle) || !StartedSince(fg.ProcessId, at);
+    }
+
+    private static bool StartedSince(int processId, DateTime utc)
+    {
+        try { using var p = System.Diagnostics.Process.GetProcessById(processId); return p.StartTime.ToUniversalTime() >= utc; }
+        catch { return false; } // gone, or running as administrator
     }
 
     /// <summary>Current active window, added to every tool response.</summary>

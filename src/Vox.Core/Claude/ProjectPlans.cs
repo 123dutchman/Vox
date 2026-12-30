@@ -16,6 +16,8 @@ public sealed class PlanStep
     public string Detail { get; set; } = "";
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public PlanStatus Status { get; set; }
+    /// <summary>When the status last changed; going back in the conversation needs it.</summary>
+    public DateTime StatusUtc { get; set; }
     /// <summary>Claude's result or reason, in a few words (optional).</summary>
     public string Note { get; set; } = "";
 
@@ -73,7 +75,7 @@ public sealed class ProjectPlan
     };
 }
 
-/// <summary>The plans of one project: the one worked on now, and earlier ones.</summary>
+/// <summary>The plans of one conversation: the one worked on now, and earlier ones.</summary>
 public sealed class PlanBook
 {
     public string? ActiveId { get; set; }
@@ -91,47 +93,129 @@ public sealed class PlanBook
     }
 }
 
-/// <summary>The plans of each project, kept by Vox outside the project folder, like the flows.</summary>
+/// <summary>Where a plan belongs: a conversation of a project. Null: a new conversation Claude has not started yet.</summary>
+public sealed record PlanPlace(string Folder, string? Conversation)
+{
+    internal string Key => Conversation ?? "";
+}
+
+/// <summary>
+/// The plans of each conversation, kept by Vox outside the project folder: one file per project, like the flows.
+/// </summary>
 public static class ProjectPlans
 {
-    internal const int MaxPlans = 20;
+    internal const int MaxPlans = 20, MaxConversations = 200;
     internal static string? StoreDirOverride { get; set; }
     private static string StoreDir => StoreDirOverride ?? Path.Combine(VoxPaths.AppDataDir, "plans");
     private static readonly object Sync = new();
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
+    private sealed class Store
+    {
+        public Dictionary<string, PlanBook> Conversations { get; set; } = [];
+        /// <summary>Plans without a conversation: made in a chat that never started, or by Vox 0.4.0, which kept them per project.</summary>
+        public List<ProjectPlan> Loose { get; set; } = [];
+        /// <summary>Only in a file of Vox 0.4.0.</summary>
+        public List<ProjectPlan>? Plans { get; set; }
+
+        public PlanBook Of(string key) => Conversations.TryGetValue(key, out var book) ? book : Conversations[key] = new();
+    }
 
     internal static string FileOf(string folder) => Path.Combine(StoreDir, ProjectFlows.StoreName(folder));
 
-    /// <summary>The plans of this project (folder) changed; true: by the user, false: by Claude. Any thread.</summary>
+    /// <summary>Plans of this project (folder) changed; true: by the user, false: by Claude or Vox. Any thread.</summary>
     public static event Action<string, bool>? Changed;
 
-    public static PlanBook Load(string folder)
+    public static PlanBook Load(PlanPlace place) => Get(place.Folder, s => s.Of(place.Key)) ?? new();
+
+    /// <summary>Plans of the project that belong to no conversation.</summary>
+    public static IReadOnlyList<ProjectPlan> Loose(string folder) => Get(folder, s => s.Loose) ?? [];
+
+    private static T? Get<T>(string folder, Func<Store, T> get) where T : class
     {
         lock (Sync)
         {
-            try { return Read(FileOf(folder)); }
-            catch (Exception ex) { VoxLog.Write("Plannen konden niet worden gelezen: " + ex.Message); return new(); }
+            try { return get(Read(FileOf(folder))); }
+            catch (Exception ex) { VoxLog.Write("Plannen konden niet worden gelezen: " + ex.Message); return null; }
         }
     }
 
     /// <summary>
-    /// Changes the plans in one go: the user and Claude can both be at it, so each change starts from what is stored.
-    /// Returns what went wrong, or null.
+    /// Changes the plans of a conversation in one go: the user and Claude can both be at it, so each change starts from
+    /// what is stored. Returns what went wrong, or null.
     /// </summary>
     /// <param name="change">False: leave everything as it is.</param>
-    public static string? Change(string folder, bool byUser, Func<PlanBook, bool> change)
+    public static string? Change(PlanPlace place, bool byUser, Func<PlanBook, bool> change) => Update(place.Folder, byUser, store =>
+    {
+        var book = store.Of(place.Key);
+        var was = book.Active is { } before ? before.Steps.ToDictionary(s => s, s => s.Status) : [];
+        if (!change(book)) return false;
+        if (book.Active is not { } active) return true;
+        active.UpdatedUtc = DateTime.UtcNow;
+        foreach (var step in active.Steps)
+            if (!was.TryGetValue(step, out var old) || old != step.Status) step.StatusUtc = active.UpdatedUtc;
+        return true;
+    });
+
+    /// <summary>The user takes a plan without a conversation into this one.</summary>
+    public static string? Adopt(PlanPlace place, string planId) => Update(place.Folder, byUser: true, store =>
+    {
+        if (store.Loose.FirstOrDefault(p => p.Id == planId) is not { } plan) return false;
+        store.Loose.Remove(plan);
+        store.Of(place.Key).Start(plan);
+        return true;
+    });
+
+    /// <summary>The conversation goes on under another id: a new one got its first, or a copy its own.</summary>
+    internal static void Rename(string folder, string? from, string to) => Update(folder, byUser: false, store =>
+    {
+        if ((from ?? "") == to || !store.Conversations.Remove(from ?? "", out var book) || book.Plans.Count == 0) return false;
+        var target = store.Of(to);
+        var active = book.ActiveId ?? target.ActiveId;
+        target.Plans.AddRange(book.Plans);
+        target.ActiveId = active;
+        return true;
+    });
+
+    /// <summary>The user leaves a new conversation that never started: the next new one begins without its plan.</summary>
+    internal static void LeaveNew(string folder) => Update(folder, byUser: false, store =>
+    {
+        if (!store.Conversations.Remove("", out var book)) return false;
+        store.Loose.AddRange(book.Plans.Where(p => p.Steps.Count > 0));
+        return book.Plans.Count > 0;
+    });
+
+    /// <summary>
+    /// The user went back to just before a request. The conversation that goes on from there gets the plan it had then,
+    /// if it was already there; the one gone back from keeps its own.
+    /// </summary>
+    /// <param name="undone">What Claude did in files since is taken back: the steps done since are open again.</param>
+    internal static void Rewind(string folder, string from, string? to, DateTime requestUtc, bool undone) => Update(folder, byUser: false, store =>
+    {
+        if (store.Of(from).Active is not { } plan || plan.CreatedUtc >= requestUtc) return false;
+        var copy = plan.Copy();
+        copy.Id = Guid.NewGuid().ToString("N");
+        foreach (var step in copy.Steps.Where(s => s.StatusUtc >= requestUtc && s.Status is PlanStatus.Doing or PlanStatus.Done))
+            if (undone || step.Status == PlanStatus.Doing) (step.Status, step.Note) = (PlanStatus.Todo, "");
+        store.Of(to ?? "").Start(copy);
+        return true;
+    });
+
+    private static string? Update(string folder, bool byUser, Func<Store, bool> change)
     {
         lock (Sync)
         {
             try
             {
                 var file = FileOf(folder);
-                var book = Read(file); // unreadable: stop here, saving would throw away the plans in it
-                if (!change(book)) return null;
-                if (book.Active is { } active) active.UpdatedUtc = DateTime.UtcNow;
+                var store = Read(file); // unreadable: stop here, saving would throw away the plans in it
+                if (!change(store)) return null;
+                foreach (var key in store.Conversations.Where(b => b.Value.Plans.Count == 0).Select(b => b.Key).ToList()) store.Conversations.Remove(key);
+                foreach (var old in store.Conversations.OrderByDescending(b => b.Value.Plans.Max(p => p.UpdatedUtc)).Skip(MaxConversations).Select(b => b.Key).ToList()) store.Conversations.Remove(old);
+                store.Loose = [.. store.Loose.OrderByDescending(p => p.UpdatedUtc).Take(MaxPlans)];
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                 var tmp = file + ".tmp";
-                File.WriteAllText(tmp, JsonSerializer.Serialize(book, Json));
+                File.WriteAllText(tmp, JsonSerializer.Serialize(store, Json));
                 File.Move(tmp, file, overwrite: true);
             }
             catch (Exception ex)
@@ -144,5 +228,11 @@ public static class ProjectPlans
         return null;
     }
 
-    private static PlanBook Read(string file) => File.Exists(file) ? JsonSerializer.Deserialize<PlanBook>(File.ReadAllText(file), Json) ?? new() : new();
+    private static Store Read(string file)
+    {
+        var store = File.Exists(file) ? JsonSerializer.Deserialize<Store>(File.ReadAllText(file), Json) ?? new() : new();
+        if (store.Plans is { } old) store.Loose.AddRange(old);
+        store.Plans = null;
+        return store;
+    }
 }

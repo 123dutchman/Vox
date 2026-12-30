@@ -34,7 +34,7 @@ public sealed class ChatGptComputerUseAgent : IComputerUseAgent
     private readonly bool _webSearch;
     private string? _threadId;
     private int _steps;
-    private readonly Stopwatch _clock = new();
+    private readonly TaskClock _clock = new();
 
     public int MaxSteps { get; init; } = 40;
     public TimeSpan TimeLimit { get; init; } = TimeSpan.FromMinutes(5);
@@ -137,8 +137,7 @@ public sealed class ChatGptComputerUseAgent : IComputerUseAgent
                 ["effort"] = Effort,
             }, ct: ct).ConfigureAwait(false);
             turnId = (string?)res?["turn"]?["id"];
-            var remaining = TimeLimit - _clock.Elapsed;
-            var (status, error) = await done.Task.WaitAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+            var (status, error) = await _clock.WaitAsync(done.Task, TimeLimit, ct).ConfigureAwait(false);
             string text;
             lock (reply) text = reply.ToString().Trim();
             var elapsed = _clock.ElapsedMilliseconds;

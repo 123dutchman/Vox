@@ -1,7 +1,7 @@
 namespace Vox.Shared;
 
 /// <summary>The kinds of steps Vox lets the user confirm first: they reach other people, keep or destroy work, or cost money.</summary>
-public enum ImportantKind { Send, Save, Delete, Buy, Other, Command, OutsideProject, TakeOver }
+public enum ImportantKind { Send, Save, Delete, Buy, Other, Command, OutsideProject, TakeOver, Interrupt }
 
 /// <summary>A step that waits for the user's yes: what kind it is and, in words, what Vox is about to do.</summary>
 public sealed record ImportantAction(ImportantKind Kind, string What)
@@ -15,17 +15,28 @@ public sealed record ImportantAction(ImportantKind Kind, string What)
         ImportantKind.Command => "Opdracht uitvoeren?",
         ImportantKind.OutsideProject => "Buiten het project?",
         ImportantKind.TakeOver => "Mag Vox de computer besturen?",
+        ImportantKind.Interrupt => "Weet je zeker dat je wilt onderbreken?",
         _ => "Deze stap toestaan?",
     };
 
     /// <summary>
     /// Enter and Esc answer the popup, wherever the user is typing. Not when Vox asks to take over the computer: the
-    /// user is then busy with something else, and an Enter meant for that must not hand over the mouse.
+    /// user is then busy with something else, and an Enter meant for that must not hand over the mouse. The same when
+    /// the user just grabbed the mouse from Vox.
     /// </summary>
-    public bool KeysAnswer => Kind != ImportantKind.TakeOver;
+    public bool KeysAnswer => Kind is not (ImportantKind.TakeOver or ImportantKind.Interrupt);
 
-    public string YesText => Kind == ImportantKind.TakeOver ? "Ga je gang" : "Bevestigen";
-    public string NoText => Kind == ImportantKind.TakeOver ? "Nu niet" : "Annuleren";
+    public string YesText => Kind switch { ImportantKind.TakeOver => "Ga je gang", ImportantKind.Interrupt => "Ja, onderbreek", _ => "Bevestigen" };
+    public string NoText => Kind switch { ImportantKind.TakeOver => "Nu niet", ImportantKind.Interrupt => "Nee, ga verder", _ => "Annuleren" };
+
+    /// <summary>The line under the title.</summary>
+    public string Sentence => Kind == ImportantKind.Interrupt ? What : "Vox wil: " + What + ".";
+
+    /// <summary>No answer in time counts as this. Vox only does something, or goes on, when the user says so.</summary>
+    public bool IfNoAnswer => Kind == ImportantKind.Interrupt;
+
+    /// <summary>What happens then, in words: "Geen antwoord binnen 1:30, …".</summary>
+    public string NoAnswerText => Kind == ImportantKind.Interrupt ? "dan stopt Vox" : "dan gebeurt het niet";
 }
 
 /// <summary>
@@ -87,6 +98,20 @@ public static class ConfirmRules
     private static readonly string[] NoWords =
         ["nee", "neen", "no", "nope", "niet", "stop", "annuleer", "annuleren", "cancel", "weigeren", "weiger", "wacht", "niks", "nooit"];
     private static readonly string[] NoPhrases = ["laat maar", "liever niet", "toch niet", "niet doen"];
+
+    private static readonly string[] GoOnWords = ["verder", "door", "doorgaan"];
+
+    /// <summary>The spoken answer to "wil je onderbreken?": here "stop" means yes, and "ga maar verder" no.</summary>
+    public static bool? ParseSpokenInterrupt(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var words = TextNorm.Words(TextNorm.Normalize(text));
+        if (words.Count == 0 || words.Count > 6) return null;
+        bool not = words.Contains("niet");
+        if (words.Any(w => w is "stop" or "stoppen" or "onderbreek" or "onderbreken" or "annuleer" or "annuleren" or "wacht")) return !not;
+        if (words.Any(w => GoOnWords.Contains(w))) return not;
+        return ParseSpoken(text);
+    }
 
     /// <summary>
     /// The user's spoken answer to the popup: true for yes, false for no, null when it is neither (yet). Any no-word

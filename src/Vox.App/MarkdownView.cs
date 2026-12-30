@@ -30,9 +30,15 @@ internal static class MarkdownView
         return brush;
     }
 
+    /// <summary>An image is not shown bigger than this; a click shows it whole.</summary>
+    private const double ImageWidth = 560, ImageHeight = 360;
+
     /// <param name="folder">The project folder: links to files are relative to it.</param>
-    public static FrameworkElement Build(string text, string? folder, double size)
+    /// <param name="open">Shows an image of the answer large.</param>
+    public static FrameworkElement Build(string text, string? folder, double size, Action<AttachedImage>? open = null)
     {
+        var images = new List<FrameworkElement>();
+        _images = (images, open);
         var doc = new FlowDocument { PagePadding = new Thickness(0), FontFamily = Body, FontSize = size, LineHeight = Math.Round(size * 1.5), Foreground = Text, TextAlignment = TextAlignment.Left };
         MdBlock? previous = null;
         foreach (var block in Markdown.Parse(text))
@@ -42,12 +48,47 @@ internal static class MarkdownView
         }
         if (doc.Blocks.FirstBlock is { } first) first.Margin = first.Margin with { Top = 0 };
         if (doc.Blocks.LastBlock is { } last) last.Margin = last.Margin with { Bottom = 0 };
-        return new RichTextBox(doc)
+        _images = default;
+        var box = new RichTextBox(doc)
         {
             IsReadOnly = true, IsDocumentEnabled = true, IsUndoEnabled = false, BorderThickness = new Thickness(0), Background = Brushes.Transparent,
             Padding = new Thickness(0), Margin = new Thickness(-5, 0, 0, 0), MinHeight = 0, FocusVisualStyle = null, // -5: RichTextBox's own inner edge
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
+        if (images.Count > 0)
+            box.SizeChanged += (_, e) => { foreach (var image in images) image.MaxWidth = Math.Clamp(e.NewSize.Width - 16, 80, ImageWidth); };
+        return box;
+    }
+
+    [ThreadStatic] private static (List<FrameworkElement>? Shown, Action<AttachedImage>? Open) _images; // of the answer being built
+
+    /// <summary>An image of the answer with what it shows under it; null when there is nothing to show.</summary>
+    private static FrameworkElement? Picture(MdInline part, string? folder, double size)
+    {
+        if (ProjectShots.FileOf(part.Url!, folder) is not { } file) return null;
+        AttachedImage image;
+        try
+        {
+            if (new FileInfo(file).Length > 25_000_000) return null;
+            image = new AttachedImage(File.ReadAllBytes(file), "image/" + Path.GetExtension(file).TrimStart('.').ToLowerInvariant().Replace("jpg", "jpeg"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        if (Pictures.Load(image) is not { } source) return null;
+        var open = _images.Open;
+        var shown = new Image { Source = source, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxHeight = ImageHeight };
+        RenderOptions.SetBitmapScalingMode(shown, BitmapScalingMode.HighQuality);
+        var frame = new Border
+        {
+            Child = shown, BorderBrush = Line, BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left,
+            Cursor = Cursors.Hand, ToolTip = "Klik om groot te bekijken",
+        };
+        System.Windows.Automation.AutomationProperties.SetName(frame, part.Text.Length > 0 ? "Schermbeeld: " + part.Text : "Schermbeeld");
+        frame.MouseLeftButtonUp += (_, e) => { e.Handled = true; open?.Invoke(image); };
+        var all = new StackPanel { Margin = new Thickness(0, 4, 10, 4), MaxWidth = ImageWidth };
+        all.Children.Add(frame);
+        if (part.Text.Length > 0) all.Children.Add(new TextBlock { Text = part.Text, Foreground = Quiet, FontFamily = Body, FontSize = size - 1.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 0) });
+        _images.Shown?.Add(all);
+        return all;
     }
 
     private static Block Block(MdBlock block, MdBlock? previous, string? folder, double size)
@@ -128,7 +169,7 @@ internal static class MarkdownView
     {
         foreach (var part in parts)
         {
-            var run = new Run(part.Text);
+            var run = new Run(part.Kind == MdInlineKind.Image && part.Text.Length == 0 ? part.Url : part.Text);
             switch (part.Kind)
             {
                 case MdInlineKind.Bold: run.FontWeight = FontWeights.SemiBold; break;
@@ -136,7 +177,13 @@ internal static class MarkdownView
                 case MdInlineKind.BoldItalic: (run.FontWeight, run.FontStyle) = (FontWeights.SemiBold, FontStyles.Italic); break;
                 case MdInlineKind.Strike: run.TextDecorations = TextDecorations.Strikethrough; break;
                 case MdInlineKind.Code: (run.FontFamily, run.FontSize, run.Foreground, run.Background) = (Mono, size - 0.5, CodeText, InlineCodeBg); break;
-                case MdInlineKind.Link when Target(part.Url!, folder) is { } target:
+                case MdInlineKind.Image when Picture(part, folder, size) is { } picture:
+                    to.Add(new InlineUIContainer(picture) { BaselineAlignment = BaselineAlignment.Bottom });
+                    continue;
+                case MdInlineKind.Image when ProjectShots.IsShot(part.Url!):
+                    (run.Text, run.Foreground, run.FontStyle) = ($"[{(part.Text.Length > 0 ? part.Text : "schermbeeld")}: niet meer bewaard]", Quiet, FontStyles.Italic);
+                    break;
+                case MdInlineKind.Link or MdInlineKind.Image when Target(part.Url!, folder) is { } target:
                     var link = new Hyperlink(run) { Foreground = LinkText, TextDecorations = null, Cursor = Cursors.Hand, ToolTip = target.File is null ? target.Url : target.File + "\nKlik: tonen in Verkenner" };
                     link.Click += (_, _) => Open(target);
                     to.Add(link);

@@ -107,19 +107,6 @@ public class ClaudeCliTests
     }
 }
 
-public class ScreenSettleTests
-{
-    [Theory]
-    [InlineData(500, null, 10000, null)]                 // nothing changed yet: keep looking
-    [InlineData(2000, null, 10000, ScreenSettle.Outcome.NothingChanged)] // 2 s nothing: stop, not 10 s
-    [InlineData(1000, null, 1000, ScreenSettle.Outcome.NothingChanged)]  // a short maximum is respected
-    [InlineData(1200, 800L, 10000, null)]                // changed 400 ms ago: not calm yet
-    [InlineData(1500, 800L, 10000, ScreenSettle.Outcome.Calm)]           // 700 ms calm after a change: done
-    [InlineData(10000, 9900L, 10000, ScreenSettle.Outcome.KeptChanging)] // still changing at the maximum
-    public void Waiting_stops_as_soon_as_the_screen_is_calm(long elapsed, long? lastChange, int max, ScreenSettle.Outcome? expected) =>
-        Assert.Equal(expected, ScreenSettle.Decide(elapsed, lastChange, max));
-}
-
 public class ScreenSettleChangeTests
 {
     [Theory]

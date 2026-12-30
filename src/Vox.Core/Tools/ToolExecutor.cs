@@ -94,6 +94,9 @@ public sealed class ToolExecutor : IDisposable
     /// </summary>
     public Func<ToolDefinition, string, CancellationToken, Task<ToolResult?>>? BeforeTool { get; set; }
 
+    /// <summary>Called when a tool really starts (allowed, and nothing to wait for any more), with its name.</summary>
+    public Action<string>? StepStarts { get; set; }
+
     /// <summary>After the last step of a burst: a short memory hint about the program in front (or null).</summary>
     public Func<string?>? MemoryHint { get; set; }
 
@@ -268,17 +271,22 @@ public sealed class ToolExecutor : IDisposable
         var frontBefore = job.IsBackground ? IntPtr.Zero : FrontWindow();
         var dialog = _newDialog;
         if (dialog is not null && DialogSafe.Contains(call.Name)) _newDialog = dialog = null;
-        ConfirmGate.Budget.Value = new ToolBudget(timeout, tool.Timeout, on => job.Confirming = on);
+        var time = new ToolBudget(timeout, tool.Timeout, on => job.Confirming = on);
+        ConfirmGate.Budget.Value = time;
+        void OnPause(bool on) { if (on) time.Pause(); else time.Resume(); }
+        InputPause.Changed += OnPause;
         try
         {
             result = ProjectWindowGuard.RefuseTool(call.Name) is { } refusal ? ToolResult.Fail(refusal)
                 : dialog is not null
                 // Keys or clicks meant for the window behind it would land in the dialog: stop and let the model look.
                 ? ToolResult.Fail($"Niet uitgevoerd: na de vorige stap opende het venster '{dialog}'. De rest van de stappen was gepland zonder dat venster. Bekijk het schermbeeld en handel het eerst af (een knop, escape of enter).")
-                : BeforeTool is { } before ? await before(tool, display, timeout.Token).ConfigureAwait(false) : null;
+                : await PausedAsync(tool, time, timeout.Token).ConfigureAwait(false)
+                ?? (BeforeTool is { } before ? await before(tool, display, timeout.Token).ConfigureAwait(false) : null);
             if (result is null)
             {
                 if (!job.IsBackground) frontBefore = FrontWindow(); // the user can have gone on elsewhere while Vox asked
+                StepStarts?.Invoke(call.Name);
                 result = await tool.Handler(call.Args, timeout.Token).ConfigureAwait(false);
             }
         }
@@ -292,6 +300,7 @@ public sealed class ToolExecutor : IDisposable
             VoxLog.Write($"Tool {call.Name} fout: {ex}");
             result = ToolResult.Fail(ex.Message);
         }
+        finally { InputPause.Changed -= OnPause; }
         sw.Stop();
 
         VoxLog.Write($"Tool {call.Name} {(result.Ok ? "ok" : "mislukt")} in {sw.ElapsedMilliseconds} ms: {result.Message}");
@@ -323,7 +332,7 @@ public sealed class ToolExecutor : IDisposable
             try
             {
                 using var budget = CancellationTokenSource.CreateLinkedTokenSource(job.Cts.Token, _shutdown.Token);
-                budget.CancelAfter(TimeSpan.FromSeconds(3)); // settle + capture + watching for a dialog + its element list
+                budget.CancelAfter(TimeSpan.FromSeconds(5)); // settle + capture + watching for a dialog + its element list
                 if (await after(tool, budget.Token).ConfigureAwait(false) is { } screen)
                 {
                     image = screen.Image;
@@ -350,6 +359,16 @@ public sealed class ToolExecutor : IDisposable
         RespondOnce(job, response, image);
         if (failed) Interlocked.Exchange(ref _failEnd, Stopwatch.GetTimestamp());
         Finished?.Invoke(activity with { Ok = result.Ok, Message = result.Message, DurationMs = sw.ElapsedMilliseconds });
+    }
+
+    /// <summary>The user is deciding whether to interrupt Vox: nothing starts until then (stopping a task may).</summary>
+    private static async Task<ToolResult?> PausedAsync(ToolDefinition tool, ToolBudget time, CancellationToken ct)
+    {
+        if (!InputPause.Active || tool.Name == "computer_use_stop") return null;
+        time.Pause(); // it began before this step
+        try { await InputPause.WaitAsync(ct).ConfigureAwait(false); return null; }
+        catch (InputInterruptedException ex) { return ToolResult.Fail(ex.Message); }
+        finally { time.Resume(); }
     }
 
     private void RespondOnce(Job job, JsonObject response, byte[]? image)

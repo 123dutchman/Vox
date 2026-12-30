@@ -71,7 +71,7 @@ public partial class App : System.Windows.Application
         _overlay.Show();
         _session.RestoreUserFocus = () => Dispatcher.InvokeAsync(() => _overlay.RestoreUserFocus()).Task;
         var confirmSession = _session;
-        _confirmWindow = new ConfirmWindow(yes => confirmSession.AnswerConfirmation(yes));
+        _confirmWindow = new ConfirmWindow(yes => confirmSession.AnswerConfirmation(yes), confirmSession.UserActed);
         SetWindowIcon(_confirmWindow);
         _session.ConfirmationPrompt += p => Dispatcher.BeginInvoke(() => _confirmWindow?.ShowPrompt(p));
         Vox.Automation.WindowManager.OwnWindowsClickThrough = on => Dispatcher.Invoke(() => { _overlay.SetClickThrough(on); _projectChat?.SetClickThrough(on); });
@@ -87,7 +87,7 @@ public partial class App : System.Windows.Application
         InstallHotkeys();
         var session = _session;
         _uiWatchdog = new UiWatchdog(Dispatcher);
-        _mouseWatcher = new MouseWatcher(() => session.IsWorkingOnScreen, () => Dispatcher.BeginInvoke(session.StopForMouse));
+        _mouseWatcher = new MouseWatcher(() => session.IsWorkingOnScreen, session.InterruptForMouse, () => session.IsInterruptOpen, session.UserActed);
 
         try
         {

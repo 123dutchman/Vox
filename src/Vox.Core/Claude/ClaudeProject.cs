@@ -183,6 +183,17 @@ public static class ClaudeProject
 
     private const string ScreenTestExample = """{"recap":"De knop Exporteren staat in de werkbalk en de tests slagen.","question":"Zal ik de nieuwe knop testen via computerbesturing?","choices":["Ja, test het","Nu niet"]}""";
 
+    /// <summary>After a visible change the user sees in the answer what it looks like, without running the app.</summary>
+    private const string ShotGuide = """
+        - Veranderde je iets dat in de voorkant te zien is (een scherm, pagina, knop, formulier, kleur, tekst, indeling), laat het dan in je slotantwoord zien met een schermbeeld. Doe dat uit jezelf, na de bouw en de tests:
+          1. Webpagina: laat de lokale server draaien en roep save_screenshot aan met url (of met het html-bestand). Gewone app: start hem met Bash op de achtergrond en roep save_screenshot aan; het wacht zelf op het venster en brengt het niet naar voren. Dit gebruikt de muis en het toetsenbord niet en mag dus zonder te vragen.
+          2. Bekijk het beeld. Klopt er iets niet, herstel dat dan eerst en maak een nieuw beeld.
+          3. Zet de regel die je terugkrijgt in je slotantwoord, op een eigen regel, met een korte omschrijving: ![De nieuwe knop Exporteren](vox-beeld:20261230-141530.png). Neem de naam precies over. Zeg niet dat je een schermbeeld maakte; het staat er al. Eén beeld is meestal genoeg; twee als je meer dan één scherm veranderde.
+          4. Sluit wat je er zelf voor startte, en alleen dat: niet een exemplaar of server die de gebruiker al had draaien.
+          - Staat je wijziging pas na klikken of inloggen in beeld, laat dan zien wat zonder klikken kan. Zeg er kort bij wat er niet op staat, en maak dat beeld tijdens de test op het scherm als de gebruiker daar ja op zegt.
+          - Lukt een schermbeeld niet, zeg dat dan in één zin. Maak er geen als er niets zichtbaars veranderde.
+        """;
+
     /// <summary>Testing on the screen takes over the user's mouse: Claude offers it after a visible change, and starts after a yes.</summary>
     private const string ScreenTestGuide = $"""
         - Testen op het scherm doe je pas na een ja van de gebruiker, want die werkt intussen zelf met de muis en het toetsenbord. Heb je iets veranderd dat in de voorkant te zien of te bedienen is (een scherm, pagina, knop, formulier, opmaak, of wat er na een klik gebeurt), rond de wijziging dan eerst af, met de gewone bouw en tests, en vraag daarna in het blok hieronder of je het via computerbesturing moet testen. Noem in de vraag wat je test.
@@ -190,7 +201,7 @@ public static class ClaudeProject
             {FlowExample}
           - Veranderde alleen het uiterlijk (kleur, tekst, ruimte), bied dan geen flow aan, maar alleen de test. Bijvoorbeeld:
             {ScreenTestExample}
-          - Open, klik en typ vóór dat ja niets op het scherm, ook niet om even te kijken.
+          - Klik en typ vóór dat ja niets op het scherm, ook niet om even te kijken. De app starten voor een schermbeeld met save_screenshot mag wel.
           - Vraag het niet, maar doe het meteen, als de gebruiker zelf al vraagt om iets op het scherm te doen of te testen, en bij het doorlopen of maken van een flow.
           - Bied geen test aan als er niets zichtbaars veranderde (alleen code achter de schermen, documentatie, uitleg), en niet nog eens voor dezelfde wijziging na een nee. Een nee geldt alleen voor die ene wijziging: verander je daarna weer iets zichtbaars, ook iets kleins aan hetzelfde onderdeel, vraag het dan opnieuw.
           - Ook na een ja vraagt Vox de gebruiker nog in een popup of je de muis en het toetsenbord nu mag overnemen, vlak voor je eerste klik of toets na eigen werk (code, een build). Dat gaat vanzelf: vraag het niet zelf nog eens. Meldt een functie dat de gebruiker dat nu niet wil, bedien het scherm dan niet meer in deze opdracht; rond de rest af en zeg wat je niet op het scherm testte.
@@ -232,6 +243,7 @@ public static class ClaudeProject
             - Je Bash-tool is Git Bash op Windows: POSIX-syntax, paden met /.
             - Bouwen, testen en starten mag je zonder te vragen als de gebruiker dat heeft toegestaan. Wordt een opdracht of bestandswijziging geweigerd, probeer het dan niet langs een andere weg: zeg kort wat je wilde doen en waarom, zodat de gebruiker kan beslissen.
             {PlanGuide}
+            {ShotGuide}
             {(screen ? ScreenTestGuide : "- Je kunt het scherm nu niet bedienen (dat staat uit in Vox): test met opdrachten en bied geen test op het scherm of testflow aan.")}
             - {(wholeComputer ? "De gebruiker staat toe dat je in deze modus de hele computer bedient met de functies van Vox (bijv. de browser om iets op te zoeken of te testen). Blijf wel bij wat de gebruiker vraagt, en raak andere programma's alleen aan als dat voor de opdracht nodig is." : "Bedien alleen vensters van de app die je zelf startte, niet de andere programma's van de gebruiker; Vox weigert dat ook (open_url en open_app werken in deze modus niet). Draait de voorkant in de browser van de gebruiker, zeg er bij het aanbieden van een test dan bij dat die daarvoor bovenin het chatvenster 'Hele computer' kiest.")}
             - Je antwoord staat in een chatvenster dat markdown toont. In een project mag je dus wel opmaak gebruiken waar die helpt: korte alinea's, een lijst, **vet**, `code`, een tabel, een codeblok, en links naar bestanden als [App.cs](src/App.cs). Begin het slotantwoord met één of twee gewone zinnen: wat je veranderde en of de test slaagde; dat begin kan worden voorgelezen. Som gewijzigde bestanden niet op: Vox toont ze zelf onder je antwoord.
@@ -249,7 +261,7 @@ public static class ClaudeProject
         if (IsVoxItself(folder))
             guide += """
 
-                - Dit is de broncode van Vox zelf, terwijl Vox draait. Bouw alleen naar bin; nooit naar publish of release. Stop of vervang de draaiende Vox nooit. Start een test-Vox alleen als de gebruiker dat vraagt, uit bin (bijv. dotnet run --project src/Vox.App, op de achtergrond): die krijgt vanzelf een eigen instellingenmap en heeft dus nog geen sleutels of instellingen.
+                - Dit is de broncode van Vox zelf, terwijl Vox draait. Bouw alleen naar bin; nooit naar publish of release. Stop of vervang de draaiende Vox nooit. Start een test-Vox alleen als de gebruiker dat vraagt, uit bin (bijv. dotnet run --project src/Vox.App, op de achtergrond), dus ook niet voor een schermbeeld: die krijgt vanzelf een eigen instellingenmap en heeft dus nog geen sleutels of instellingen.
                 """;
         return guide;
     }

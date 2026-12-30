@@ -43,7 +43,7 @@ public sealed class ComputerUseAgent : IComputerUseAgent
     private readonly ComputerTools.EnsureUserFocus _ensureUserFocus;
     private readonly ScreenCapturer _capturer = new();
     private readonly JsonArray _contents = [];
-    private readonly Stopwatch _clock = new();
+    private readonly TaskClock _clock = new();
     private MonitorInfo? _monitor;
     private int _steps;
     // a step waiting for the user's yes or no
@@ -118,6 +118,7 @@ public sealed class ComputerUseAgent : IComputerUseAgent
     private async Task<ComputerUseResult?> RunActionsAsync(List<ComputerAction> actions, int start, List<(ComputerAction, JsonObject)> results,
         bool acknowledgedFirst, CancellationToken ct)
     {
+        string? interrupted = null;
         for (int i = start; i < actions.Count; i++)
         {
             var a = actions[i];
@@ -133,18 +134,25 @@ public sealed class ComputerUseAgent : IComputerUseAgent
             }
             Progress?.Invoke(a.Intent ?? Describe(a));
             JsonObject result;
-            try { result = await ExecuteAsync(a, ct).ConfigureAwait(false); }
+            if (interrupted is not null) { results.Add((a, Error(interrupted))); continue; } // planned before the interruption
+            try
+            {
+                await InputPause.WaitAsync(ct).ConfigureAwait(false);
+                if (a.Name is not ("wait" or "take_screenshot")) Tools.ScreenWatch.Shared.Step();
+                result = await ExecuteAsync(a, ct).ConfigureAwait(false);
+            }
             catch (OperationCanceledException) { throw; }
             catch (ConfirmDeniedException denied)
             {
                 // The user said no in the popup: the task ends here, the model must not look for another way.
                 return Result(ComputerUseOutcome.Stopped, "De taak is gestopt. " + denied.Message);
             }
+            catch (InputInterruptedException ex) { result = Error(interrupted = ex.Message); }
             catch (Exception ex) { result = new JsonObject { ["error"] = ex.Message }; }
             if (acknowledged) result["safety_acknowledgement"] = true;
             results.Add((a, result));
         }
-        await Task.Delay(400, ct).ConfigureAwait(false); // let pages and dialogs repaint
+        await Tools.ScreenWatch.Shared.SettleAsync(300, ct).ConfigureAwait(false); // let pages and dialogs repaint
         var shot = await CaptureAsync(ct).ConfigureAwait(false);
         _contents.Add(ComputerUseClient.ResultsTurn(results, shot));
         return null;
@@ -222,7 +230,7 @@ public sealed class ComputerUseAgent : IComputerUseAgent
                 break;
             }
             case "wait":
-                await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(ToolRegistry.Int(args, "seconds", 1), 1, 10)), ct).ConfigureAwait(false);
+                await Tools.ScreenWatch.Shared.WaitAsync(Math.Clamp(ToolRegistry.Int(args, "seconds", 1), 1, 10), ct).ConfigureAwait(false);
                 break;
             case "take_screenshot":
                 break;

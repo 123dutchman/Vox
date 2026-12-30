@@ -324,14 +324,19 @@ public static class ConfirmGate
 /// <summary>A tool call's time limit that can stand still while the user answers the popup.</summary>
 internal sealed class ToolBudget(CancellationTokenSource timeout, TimeSpan limit, Action<bool> confirming)
 {
+    private readonly object _sync = new();
+    private int _holds; // the question about the step itself, and the one about interrupting Vox
+
     public void Pause()
     {
+        lock (_sync) if (_holds++ > 0) return;
         confirming(true);
         try { timeout.CancelAfter(Timeout.InfiniteTimeSpan); } catch (ObjectDisposedException) { }
     }
 
     public void Resume()
     {
+        lock (_sync) if (_holds == 0 || --_holds > 0) return;
         confirming(false);
         try { timeout.CancelAfter(limit); } catch (ObjectDisposedException) { }
     }

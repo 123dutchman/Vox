@@ -4,14 +4,15 @@ using Vox.Core;
 namespace Vox.App;
 
 /// <summary>
-/// Watches the physical mouse while Vox works on the screen and reports a clear movement of the user (to stop Vox).
+/// Watches the physical mouse while Vox works on the screen and reports a clear movement of the user (to interrupt Vox),
+/// and a click or scroll of the user in another program while Vox then asks whether it must stop.
 /// A low-level mouse hook on its own thread, so a busy UI thread never makes the mouse stutter; while Vox is not
 /// working the hook returns at once. Input that Vox (or other software) injects is not the user's.
 /// </summary>
 internal sealed class MouseWatcher : IDisposable
 {
     private const int WH_MOUSE_LL = 14;
-    private const int WM_MOUSEMOVE = 0x0200;
+    private const int WM_MOUSEMOVE = 0x0200, WM_LBUTTONDOWN = 0x0201, WM_RBUTTONDOWN = 0x0204, WM_MBUTTONDOWN = 0x0207, WM_MOUSEWHEEL = 0x020A, WM_MOUSEHWHEEL = 0x020E;
     private const int WM_QUIT = 0x0012;
     private const uint LLMHF_INJECTED = 0x01, LLMHF_LOWER_IL_INJECTED = 0x02;
 
@@ -54,6 +55,8 @@ internal sealed class MouseWatcher : IDisposable
 
     private readonly Func<bool> _armed;
     private readonly Action _takeover;
+    private readonly Func<bool> _asking;
+    private readonly Action _acted;
     private readonly HookProc _proc;
     private readonly MouseTakeover _detector;
     private readonly Thread _thread;
@@ -63,8 +66,12 @@ internal sealed class MouseWatcher : IDisposable
 
     /// <param name="armed">Whether Vox is working on the screen now (called for every mouse event: keep it cheap).</param>
     /// <param name="takeover">Called on a thread-pool thread when the user clearly moves the mouse while armed.</param>
-    public MouseWatcher(Func<bool> armed, Action takeover)
+    /// <param name="asking">Whether the question about interrupting is open.</param>
+    /// <param name="acted">Called on a thread-pool thread when the user clicks or scrolls outside Vox meanwhile.</param>
+    public MouseWatcher(Func<bool> armed, Action takeover, Func<bool> asking, Action acted)
     {
+        _asking = asking;
+        _acted = acted;
         _armed = armed;
         _takeover = takeover;
         _proc = Proc; // keep the delegate alive
@@ -102,6 +109,15 @@ internal sealed class MouseWatcher : IDisposable
                     ThreadPool.QueueUserWorkItem(_ => _takeover());
             }
             catch (Exception ex) { VoxLog.Write("Muisbewaking: " + ex.Message); }
+        }
+        else if (nCode >= 0 && wParam.ToInt32() is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN or WM_MOUSEWHEEL or WM_MOUSEHWHEEL && _asking())
+        {
+            var m = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
+            if ((m.flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED)) == 0)
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    if (!Vox.Automation.WindowManager.IsOwnWindow(Vox.Automation.WindowManager.WindowAt(new System.Drawing.Point(m.X, m.Y)))) _acted();
+                });
         }
         return CallNextHookEx(_hook, nCode, wParam, lParam);
     }

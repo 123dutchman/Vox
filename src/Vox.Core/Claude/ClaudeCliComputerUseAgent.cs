@@ -18,7 +18,7 @@ public sealed class ClaudeCliComputerUseAgent : IComputerUseAgent
     private readonly bool _webSearch;
     private readonly ToolExecutor _executor;
     private readonly Func<CancellationToken, Task<byte[]?>> _screenshot;
-    private readonly Stopwatch _clock = new();
+    private readonly TaskClock _clock = new();
     private VoxMcpServer? _mcp;
     private ClaudeCli? _cli;
     private TaskCompletionSource<JsonObject>? _result;
@@ -77,8 +77,7 @@ public sealed class ClaudeCliComputerUseAgent : IComputerUseAgent
         try
         {
             _cli!.Send(content);
-            var remaining = TimeLimit - _clock.Elapsed;
-            var ev = await result.Task.WaitAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+            var ev = await _clock.WaitAsync(result.Task, TimeLimit, ct).ConfigureAwait(false);
             VoxLog.Write("Claude-besturing " + ClaudeCli.DescribeResult(ev));
             var text = ((string?)ev["result"] ?? "").Trim();
             long elapsed = _clock.ElapsedMilliseconds;

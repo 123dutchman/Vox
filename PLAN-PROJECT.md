@@ -482,6 +482,35 @@ Gevraagd door de gebruiker na de eerste proef:
 - **Paneel** (`ProjectPlanPanel`, knop Plan naast Flows, met de voortgang erop): per stap te doen, bezig, klaar, overgeslagen (door Claude, met reden) of geannuleerd (door de gebruiker). De gebruiker kan altijd afvinken, aanpassen, toevoegen, verplaatsen, annuleren, terugzetten en verwijderen, één stap laten doen, zelf een plan invullen en terug naar een eerder plan. Is het scherm te smal voor alle panelen, dan klapt een ander in.
 - **De gebruiker gaat voor:** Claude kan een geannuleerde stap niet uitvoeren, wijzigen of terugzetten; `PlanTools` weigert dat. Een plan dat niet af is, vervangt hij alleen als daarom gevraagd is; het oude blijft bewaard.
 - **Doorgeven** (`PlanSync`): vergelijkt het plan met wat Claude het laatst zag. Werkt hij, dan krijgt hij wijzigingen na anderhalve seconde als bericht in de lopende beurt, of eerder in het antwoord op een planfunctie. Staat hij stil, dan gaan ze mee met de volgende vraag. In een nieuw gesprek en na samenvatten krijgt hij het lopende plan opnieuw.
-- **Opslag** (`ProjectPlans`): per project in `%APPDATA%\Vox\plans`, buiten de projectmap, hoogstens 20 plannen. Het plan hoort bij het project, niet bij een gesprek: terugspoelen verandert het niet.
+- **Opslag** (`ProjectPlans`): één bestand per project in `%APPDATA%\Vox\plans`, buiten de projectmap. Sinds §30 hoort een plan bij een gesprek.
 - **Functies:** `make_plan`, `plan_step`, `change_plan`, `show_plan`. Alleen in een project, ook zonder computerbesturing; ze tellen niet als schermbediening.
 - **Getest:** 569 unit-tests groen; 24 controles in het echte venster en de beelden bekeken. Live met Haiku 5.5: plan gevraagd en niets uitgevoerd; een stap vooraf en een stap tijdens een lange opdracht geannuleerd, allebei niet gedaan; een stap die tijdens het werk erbij kwam wel. Niet getest: het inklappen op een smal scherm.
+
+## 30. Plan per gesprek, en leesbare planmenu's (30-12-2026)
+
+- **Per gesprek** (`PlanPlace`, `ProjectPlans`): elk gesprek heeft zijn eigen plan en eerdere plannen (hoogstens 20). Een nieuw gesprek begint zonder plan. Krijgt een gesprek van de CLI een (andere) id, dan verhuist het plan mee.
+- **Terugspoelen:** het gesprek dat verdergaat, krijgt een kopie van het plan als dat toen al bestond. Gaan de bestanden mee terug, dan staan de stappen die daarna klaar waren weer open. Het oude gesprek houdt zijn eigen plan.
+- **Plannen zonder gesprek:** die van 0.4.0 (per project bewaard), en een plan in een nieuw gesprek dat nooit begon. Ze staan bij de klokknop en gaan met een klik naar het open gesprek.
+- **Een gesprek uit Claude Code** dat je alleen leest, toont geen plan.
+- **Menu's:** een menu neemt het lettertype van zijn knop over, en het pictogramlettertype heeft geen letters. De planmenu's zetten nu hun eigen lettertype.
+- **Getest:** 575 unit-tests groen; het echte venster en de menu's bekeken. Live met Haiku 5.5: twee gesprekken met elk hun eigen stand, wisselen, en terugspoelen tot na en tot vóór het plan.
+
+## 31. Vragen bij onderbreken, en een schermbeeld in het antwoord (30-12-2026)
+
+- **Onderbreken:** beweegt de gebruiker duidelijk de muis terwijl Vox de computer bedient, dan staat Vox meteen stil en vraagt een popup "Weet je zeker dat je wilt onderbreken?" met "Ja, onderbreek" en "Nee, ga verder". Alleen met de knoppen te beantwoorden (of met de stem bij Gemini; "stop" is dan ja). Geen antwoord binnen twee minuten: Vox stopt. De noodstop stopt nog steeds direct.
+- **Stilstaan** (`InputPause`): alle muis- en toetsinvoer van Vox gaat door één slot, ook midden in typen, en geen enkele functie begint zolang de vraag open staat. Ook opdrachten van Claude waarvoor Vox toestemming geeft, wachten. Een ingedrukte knop of toets wordt losgelaten. Tijdslimieten lopen niet door. Een bestand lezen of wijzigen dat Claude op dat moment zelf doet, kan nog wel aflopen.
+- **Verder:** de stap gaat door waar hij was. Klikte, scrolde of typte de gebruiker intussen buiten Vox, of staat er een ander venster vooraan, dan mislukt de stap en kijkt het model eerst opnieuw. Slepen of tekenen wordt niet halverwege opgepakt, maar opnieuw gedaan. Na "ga verder" telt de muis 1,5 s niet.
+- **Schermbeeld:** na een zichtbare wijziging maakt Claude een beeld met `save_screenshot` en zet het in zijn antwoord. Zonder te vragen, want het gebruikt muis en toetsenbord niet: een venster tekent zichzelf (`WindowPicture`, ook achter andere vensters), een pagina op localhost of een html-bestand in het project opent in een onzichtbare Edge of Chrome met een eigen leeg profiel. Een pagina achter een inlog of iets wat pas na een klik verschijnt, staat er dus niet op; dat hoort bij de test op het scherm.
+- **Tonen** (`MarkdownView`, `ProjectShots`): het beeld staat in het antwoord met de omschrijving eronder; een klik toont het groot. Afbeeldingen uit het project zelf worden ook getoond, afbeeldingen van internet of van elders op de computer niet. De beelden staan in `%APPDATA%\Vox\screenshots`, buiten het project, hoogstens 300 per project.
+- **Getest:** 617 unit-tests groen; 30 controles op de echte sessie, de popup en het chatvenster met een nepmodel, en de beelden bekeken. Live met Haiku 5.5: een webpagina en een WPF-app, allebei zonder dat er om een beeld gevraagd was.
+
+## 32. Minder wachten tijdens computerbesturing (30-12-2026)
+
+- **Gemeten** in de logs van 17 t/m 30 december: in 371 van de 590 keer `wait` veranderde er niets meer, telkens ruim 2 s. In 338 daarvan was het scherm al veranderd vóór het wachten begon; `wait` begon zijn vergelijking te laat.
+- **Meekijken vanaf de stap** (`ScreenWatch`): vlak vóór elke klik of toets onthoudt Vox een klein beeld van het venster (480 pixels, alleen lokaal vergeleken en meteen weg). `wait` telt vanaf die stap: is er al iets veranderd en is het 0,7 s rustig, dan is hij klaar. Twee keer achter elkaar wachten zonder stap ertussen is bedoeld voor iets traags en begint wel opnieuw.
+- **Schermbeeld na een stap:** niet meer na een vaste tijd, maar zodra het scherm 0,2 s rustig is, hoogstens 1,5 s. Verandert er niets en laadt er niets, dan net zo snel als eerst. Blijft een venster bewegen (een video), dan na twee keer hoogstens 0,5 s.
+- **Laadsignalen** (`LoadingSigns`): de bezig-aanwijzer, een venster dat niet reageert, en in Edge en Chrome de herlaadknop. De naam daarvan blijft gelijk; de beschrijving (`FullDescription`) wordt "Stop" zolang de pagina laadt. Een signaal houdt Vox hoogstens 3 s op, want sommige pagina's blijven altijd laden. Firefox is niet getest.
+- **`wait_for`** geeft na 2,5 s op (was 5 s) als Vox in dat venster geen tekst kan lezen; kan dat wel, dan blijft het 5 s. Een programma waarvan het venster anders heet dan getypt, geldt niet meer een minuut lang als "aan het starten".
+- **Computer Use van Gemini** wacht op dezelfde manier.
+- **Niet gekozen:** kleine beelden naar het model sturen om te vragen of iets geladen is. Een ronde langs het model duurt langer dan het wachten zelf en kost tokens.
+- **Getest:** 640 unit-tests groen; laadsignalen en leesbare tekst met echte vensters van Edge en Chrome op een eigen bureaublad. Eén blik op het scherm kost ongeveer 23 ms. Nog niet gemeten in een echte taak.

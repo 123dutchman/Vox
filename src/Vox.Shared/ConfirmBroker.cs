@@ -3,7 +3,15 @@ namespace Vox.Shared;
 /// <summary>What the confirmation popup shows.</summary>
 /// <param name="Voice">The user can also answer by voice ("ja"/"nee"): Gemini Live hears and transcribes them.</param>
 /// <param name="Keys">Enter and Esc answer too, wherever the user is typing.</param>
-public sealed record ConfirmPrompt(string Title, string What, bool Voice, DateTime ExpiresUtc, bool Keys = true, string Yes = "Bevestigen", string No = "Annuleren");
+public sealed record ConfirmPrompt(string Title, string What, bool Voice, DateTime ExpiresUtc, bool Keys = true, string Yes = "Bevestigen", string No = "Annuleren")
+{
+    /// <summary>The line under the title.</summary>
+    public string Sentence { get; init; } = "Vox wil: " + What + ".";
+    /// <summary>What happens without an answer.</summary>
+    public string NoAnswer { get; init; } = "dan gebeurt het niet";
+    /// <summary>The user grabbed the mouse from Vox: what they do meanwhile on the screen matters for going on.</summary>
+    public bool IsInterrupt { get; init; }
+}
 
 /// <summary>
 /// One confirmation question at a time between the tools and the popup: the tools wait for <see cref="AskAsync"/>,
@@ -16,6 +24,7 @@ public sealed class ConfirmBroker
     private TaskCompletionSource<bool>? _pending;
     private string _heard = "";
     private DateTime _openedUtc;
+    private bool _interrupt;
 
     /// <summary>Speech this soon after the popup opened is the end of what the user said before (e.g. "…ja, verstuur maar"), not an answer.</summary>
     internal static readonly TimeSpan IgnoreSpeechAfterOpen = TimeSpan.FromMilliseconds(500);
@@ -31,11 +40,12 @@ public sealed class ConfirmBroker
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            lock (_sync) { _pending = tcs; _heard = ""; _openedUtc = DateTime.UtcNow; }
-            Changed?.Invoke(new ConfirmPrompt(action.Title, action.What, voice, DateTime.UtcNow + timeout, action.KeysAnswer, action.YesText, action.NoText));
+            lock (_sync) { _pending = tcs; _interrupt = action.Kind == ImportantKind.Interrupt; _heard = ""; _openedUtc = DateTime.UtcNow; }
+            Changed?.Invoke(new ConfirmPrompt(action.Title, action.What, voice, DateTime.UtcNow + timeout, action.KeysAnswer, action.YesText, action.NoText)
+                { Sentence = action.Sentence, NoAnswer = action.NoAnswerText, IsInterrupt = action.Kind == ImportantKind.Interrupt });
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(timeout);
-            using (limit.Token.Register(() => tcs.TrySetResult(false)))
+            using (limit.Token.Register(() => tcs.TrySetResult(action.IfNoAnswer)))
                 return await tcs.Task.ConfigureAwait(false);
         }
         finally
@@ -61,13 +71,15 @@ public sealed class ConfirmBroker
     public bool? Heard(string text)
     {
         string all;
+        bool interrupt;
         lock (_sync)
         {
+            interrupt = _interrupt;
             if (_pending is null || DateTime.UtcNow - _openedUtc < IgnoreSpeechAfterOpen) return null;
             _heard += text;
             all = _heard;
         }
-        var answer = ConfirmRules.ParseSpoken(all);
+        var answer = interrupt ? ConfirmRules.ParseSpokenInterrupt(all) : ConfirmRules.ParseSpoken(all);
         if (answer is { } yes && Answer(yes)) return yes;
         return null;
     }

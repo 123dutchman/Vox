@@ -92,7 +92,7 @@ public partial class ProjectFlowsPanel : UserControl
 
     private void UpdateHint()
     {
-        var stop = _settings?.StopOnMouseMove == true ? "Beweeg de muis terwijl Claude klikt of typt om een flow te stoppen." : "Stoppen kan met de noodstop.";
+        var stop = _settings?.StopOnMouseMove == true ? "Beweeg de muis terwijl Claude klikt of typt om een flow te onderbreken." : "Stoppen kan met de noodstop.";
         ScopeHint.Text = _settings?.ProjectTestOwnWindowsOnly == true
             ? stop + " Claude bedient nu alleen het project: draait je app in een browser, kies dan bovenin \"Hele computer\"."
             : stop;
@@ -296,7 +296,7 @@ public partial class ProjectFlowsPanel : UserControl
         _generateStartUtc = DateTime.UtcNow;
         _generateSawBusy = false;
         ShowList();
-        ShowListStatus($"Claude zoekt de stappen uit voor “{flow.Name}”. " + (_settings.StopOnMouseMove ? "Beweeg de muis terwijl Claude klikt of typt om te stoppen. " : "")
+        ShowListStatus($"Claude zoekt de stappen uit voor “{flow.Name}”. " + (_settings.StopOnMouseMove ? "Beweeg de muis terwijl Claude klikt of typt om te onderbreken. " : "")
                        + "De voortgang zie je in het gesprek hiernaast; de stappen komen daarna vanzelf in de flow.", error: false);
         UpdateGenerate();
         VoxLog.Write($"Flowstappen uitzoeken: {flow.Name}: {instruction}");

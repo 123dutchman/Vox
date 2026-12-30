@@ -156,7 +156,11 @@ public static class KeyboardInput
 
     private static void Send(List<Win32.INPUT> inputs)
     {
-        if (inputs.Count == 0) return;
+        if (inputs.Count > 0) InputPause.Run(() => SendNow(inputs));
+    }
+
+    private static void SendNow(List<Win32.INPUT> inputs)
+    {
         uint sent = Win32.SendInput((uint)inputs.Count, inputs.ToArray(), InputSize);
         if (sent != inputs.Count) throw InputRefused(Marshal.GetLastWin32Error());
     }
@@ -199,9 +203,30 @@ public static class KeyboardInput
     }
 
     /// <summary>Holds a key down (release it with <see cref="KeyUp"/>).</summary>
-    public static void KeyDown(int vk) => Send([Key(vk, up: false)]);
+    public static void KeyDown(int vk)
+    {
+        Send([Key(vk, up: false)]);
+        lock (Held) Held.Add(vk);
+    }
 
-    public static void KeyUp(int vk) => Send([Key(vk, up: true)]);
+    /// <summary>Letting go never waits for the user's answer (<see cref="InputPause"/>).</summary>
+    public static void KeyUp(int vk)
+    {
+        lock (Held) Held.Remove(vk);
+        SendNow([Key(vk, up: true)]);
+    }
+
+    private static readonly HashSet<int> Held = [];
+
+    /// <summary>Lets go of the keys that <see cref="KeyDown"/> held down. True when there were any.</summary>
+    internal static bool ReleaseHeld()
+    {
+        int[] held;
+        lock (Held) held = [.. Held];
+        foreach (var vk in held)
+            try { KeyUp(vk); } catch (InvalidOperationException) { }
+        return held.Length > 0;
+    }
 
     public static void PressKey(int vk, int times = 1)
     {

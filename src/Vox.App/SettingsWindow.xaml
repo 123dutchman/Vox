@@ -310,8 +310,8 @@
                                 <TextBlock Style="{StaticResource CardTitle}" Text="Veiligheid" />
                                 <CheckBox x:Name="ConfirmActionsBox" Content="Bevestiging vragen voor versturen, opslaan, verwijderen, kopen en betalen" />
                                 <TextBlock Style="{StaticResource CheckHint}" Text="Er verschijnt een popup: Enter bevestigt, Esc annuleert. Met Gemini kun je ook &quot;ja&quot; of &quot;nee&quot; zeggen. Geldt voor alle modellen, ook voor taken op de achtergrond." />
-                                <CheckBox x:Name="StopOnMouseBox" Content="Stoppen als ik de muis duidelijk beweeg terwijl Vox de computer bedient" />
-                                <TextBlock Style="{StaticResource CheckHint}" Text="Een klein tikje tegen de muis telt niet; een duidelijke beweging (een flink stuk in een halve seconde) stopt de taak. Schrijft Claude alleen code in een project, dan mag je de muis gewoon gebruiken. Luisteren blijft aan. De noodstop (sneltoets of de rode knop) werkt altijd." />
+                                <CheckBox x:Name="StopOnMouseBox" Content="Onderbreken als ik de muis duidelijk beweeg terwijl Vox de computer bedient" />
+                                <TextBlock Style="{StaticResource CheckHint}" Text="Een klein tikje tegen de muis telt niet; bij een duidelijke beweging (een flink stuk in een halve seconde) staat Vox stil en vraagt het of je wilt onderbreken of verder wilt gaan. Antwoord je niet, dan stopt Vox. Schrijft Claude alleen code in een project, dan mag je de muis gewoon gebruiken. Luisteren blijft aan. De noodstop (sneltoets of de rode knop) werkt altijd." />
                                 <CheckBox x:Name="ShowMouseMovementBox" Margin="0,14,0,0" Content="Muiswijzer zichtbaar naar de klikplek laten bewegen" />
                                 <TextBlock Style="{StaticResource CheckHint}" Text="Zo zie je waar Vox klikt. Kost een fractie van een seconde per klik. Uit: de wijzer springt direct (iets sneller)." />
                                 <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
