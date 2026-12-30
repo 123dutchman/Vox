@@ -514,3 +514,13 @@ Gevraagd door de gebruiker na de eerste proef:
 - **Computer Use van Gemini** wacht op dezelfde manier.
 - **Niet gekozen:** kleine beelden naar het model sturen om te vragen of iets geladen is. Een ronde langs het model duurt langer dan het wachten zelf en kost tokens.
 - **Getest:** 640 unit-tests groen; laadsignalen en leesbare tekst met echte vensters van Edge en Chrome op een eigen bureaublad. Eén blik op het scherm kost ongeveer 23 ms. Nog niet gemeten in een echte taak.
+
+## 33. Terug in de zijpanelen, en bijwerken vanuit de instellingen (30-12-2026)
+
+- **Terugknop:** in de vaste kop van het flowspaneel zolang een flow open staat, en in het planpaneel bij een nieuw plan naast een bestaand plan. Is de flow gewijzigd, dan vraagt Vox of hij moet opslaan; "Annuleren" onderaan gooit wijzigingen weg zoals eerst. De inklap-pijltjes wijzen nu de andere kant op.
+- **Instellingen > Updates** (`VoxUpdates`): vraagt bij het openen van de pagina de nieuwste release op bij GitHub en toont wat er nieuw is. Vox controleert nooit uit zichzelf en stuurt niets over de gebruiker mee.
+- **Bijwerken:** de installer moet van dit project op GitHub komen en precies overeenkomen met de sha256 die GitHub erbij geeft; dat wordt vlak voor het starten nog eens gecontroleerd. De installer is niet ondertekend, dus wie het GitHub-account overneemt, kan ook een update plaatsen.
+- **Geïnstalleerde Vox:** stil bijwerken en vanzelf weer starten. De installer (`/VOXUPDATE=1` in `Vox.iss`) wacht tot Vox gesloten is; lukt het niet, dan meldt hij dat en start hij de oude versie weer.
+- **Losse kopie** (zoals de map `publish`): kan zichzelf niet vervangen; daar start de gewone installer.
+- **0.5.0 en ouder** hebben deze pagina niet: de eerstvolgende versie moet nog met de hand geïnstalleerd worden.
+- **Getest:** 659 unit-tests groen; de panelen en de pagina in het echte venster, met een nagemaakte GitHub en één echte versiecontrole. Het stil bijwerken met een nagemaakt programma en dezelfde installerscript: traag afsluiten en een bestand dat bezet blijft. Nog niet getest met de echte installer.

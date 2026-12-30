@@ -19,6 +19,7 @@ public partial class ProjectFlowsPanel : UserControl
     private string? _folder;
     private List<ProjectFlow> _flows = [];
     private ProjectFlow? _editing;          // a copy while editing (null: the list shows)
+    private string _opened = "";            // the flow as it was when the editor opened, to notice changes
     private string? _running;               // id of the flow Claude is walking through
     private DateTime _runStartUtc;          // live entries from this moment on belong to the run
     private bool _runSawBusy;
@@ -50,7 +51,9 @@ public partial class ProjectFlowsPanel : UserControl
         SaveButton.Click += (_, _) => SaveEditor(run: false);
         SaveRunButton.Click += (_, _) => SaveEditor(run: true);
         CancelButton.Click += (_, _) => ShowList();
+        BackButton.Click += (_, _) => Back();
         GenerateButton.Click += (_, _) => _ = GenerateAsync();
+        _askSave = text => MessageBox.Show(Window.GetWindow(this), text, "Vox", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
     }
 
     public void Attach(VoxSession session, VoxSettings settings)
@@ -103,11 +106,39 @@ public partial class ProjectFlowsPanel : UserControl
     private void ShowList()
     {
         _editing = null;
+        ShowHeader("Flows", back: false);
         EditorView.Visibility = Visibility.Collapsed;
         ListView.Visibility = Visibility.Visible;
         AddButton.IsEnabled = _folder is not null;
         RenderList();
     }
+
+    /// <summary>The header stays in view while scrolling: in the editor it has the way back.</summary>
+    private void ShowHeader(string title, bool back)
+    {
+        HeaderText.Text = title;
+        BackButton.Visibility = back ? Visibility.Visible : Visibility.Collapsed;
+        HeaderIcon.Visibility = AddButton.Visibility = back ? Visibility.Collapsed : Visibility.Visible; // + would throw away what is being edited
+    }
+
+    private Func<string, MessageBoxResult> _askSave = _ => MessageBoxResult.Cancel;
+
+    /// <summary>Back to the list; "Annuleren" at the bottom drops changes, here Vox asks first.</summary>
+    private void Back()
+    {
+        if (_editing is null) { ShowList(); return; }
+        ReadEditor();
+        if (Snapshot(_editing) != _opened)
+        {
+            var name = _editing.Name.Trim();
+            var answer = _askSave(name.Length > 0 ? $"Wijzigingen in \"{name}\" opslaan?" : "Deze flow opslaan?");
+            if (answer == MessageBoxResult.Yes) { SaveEditor(run: false); return; }
+            if (answer != MessageBoxResult.No) return;
+        }
+        ShowList();
+    }
+
+    private static string Snapshot(ProjectFlow flow) => System.Text.Json.JsonSerializer.Serialize(flow);
 
     private void RenderList()
     {
@@ -383,7 +414,7 @@ public partial class ProjectFlowsPanel : UserControl
     {
         if (_folder is null) return;
         _editing = flow;
-        EditorTitle.Text = isNew ? "Nieuwe flow" : "Flow bewerken";
+        ShowHeader(isNew ? "Nieuwe flow" : "Flow bewerken", back: true);
         NameBox.Text = flow.Name;
         DescriptionBox.Text = flow.Description;
         KindBox.SelectedIndex = flow.Kind == FlowKind.Happy ? 0 : 1;
@@ -393,6 +424,8 @@ public partial class ProjectFlowsPanel : UserControl
         UpdateGenerate();
         EditorError.Visibility = Visibility.Collapsed;
         BuildSteps(focusLast: false);
+        ReadEditor();
+        _opened = Snapshot(flow);
         ListView.Visibility = Visibility.Collapsed;
         EmptyText.Visibility = Visibility.Collapsed;
         EditorView.Visibility = Visibility.Visible;
@@ -474,6 +507,7 @@ public partial class ProjectFlowsPanel : UserControl
         {
             EditorError.Text = problem;
             EditorError.Visibility = Visibility.Visible;
+            EditorError.BringIntoView();
             return;
         }
         var flow = ProjectFlows.Cleaned(_editing);

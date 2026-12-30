@@ -195,6 +195,10 @@ public partial class App : System.Windows.Application
             {
                 await ApplyAsync(_session, dlg.Result, dlg.ApiKey);
             }
+            else if (dlg.Update is { } update)
+            {
+                StartUpdate(update.File, update.Release, update.Quiet);
+            }
             else if (dlg.SetupRequested)
             {
                 var setup = new SetupWindow(_settings, firstRun: false);
@@ -207,6 +211,25 @@ public partial class App : System.Windows.Application
         {
             _settingsOpen = false;
         }
+    }
+
+    /// <summary>Starts the downloaded installer and closes Vox, so its files can be replaced.</summary>
+    private void StartUpdate(string file, VoxRelease release, bool quiet)
+    {
+        if (_session?.ProjectTranscript.Busy == true
+            && MessageBox.Show("Vox is nog bezig met een opdracht in je project. Bijwerken stopt die opdracht. Toch bijwerken?", "Vox", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try
+        {
+            VoxUpdates.Install(file, release, quiet);
+            VoxLog.Write($"Installer van Vox {release.Version} gestart");
+        }
+        catch (Exception ex)
+        {
+            VoxLog.Write("Installer starten mislukt: " + ex);
+            MessageBox.Show(ex is VoxUpdateException ? ex.Message : "De installer kon niet starten: " + ex.Message, "Vox", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+        Quit();
     }
 
     /// <summary>Takes over new settings while Vox runs: saves them and applies them to the session and the windows.</summary>

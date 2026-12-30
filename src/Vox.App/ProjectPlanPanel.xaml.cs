@@ -61,6 +61,7 @@ public partial class ProjectPlanPanel : UserControl
         AskButton.Click += (_, _) => _ = AskPlanAsync();
         OwnButton.Click += (_, _) => MakeOwn();
         NewCancel.Click += (_, _) => { _creating = false; Render(); };
+        BackButton.Click += (_, _) => { _creating = false; Render(); };
         ProgressTrack.SizeChanged += (_, _) => ShowProgress();
     }
 
@@ -154,6 +155,10 @@ public partial class ProjectPlanPanel : UserControl
         var plan = _book.Active;
         bool create = plan is null || _creating;
         ReadingText.Visibility = _reading ? Visibility.Visible : Visibility.Collapsed;
+        bool back = !_reading && create && plan is not null; // a new plan next to the one that is there
+        BackButton.Visibility = back ? Visibility.Visible : Visibility.Collapsed;
+        HeaderIcon.Visibility = back ? Visibility.Collapsed : Visibility.Visible;
+        HeaderText.Text = back ? "Nieuw plan" : "Plan";
         if (_reading)
         {
             PlanView.Visibility = NewView.Visibility = Visibility.Collapsed;

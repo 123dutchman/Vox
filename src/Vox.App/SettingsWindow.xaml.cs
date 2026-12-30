@@ -118,6 +118,7 @@ public partial class SettingsWindow : Window
         Loaded += async (_, _) => await CheckChatGptAsync();
 
         ResetPromptButton.Click += (_, _) => SystemPromptBox.Text = VoxSettings.DefaultSystemPrompt;
+        SetUpUpdates();
         SaveButton.Click += (_, _) => Save();
         TestButton.Click += async (_, _) => await TestAsync();
         // Opened from the tray or the overlay (which never takes focus), Windows would leave it behind other windows.

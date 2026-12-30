@@ -31,12 +31,13 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE9D5;" FontSize="16" Margin="0,1,8,0" Foreground="#9FE7DA" />
-                <TextBlock x:Name="HeaderText" FontSize="16" FontWeight="SemiBold" Text="Flows" />
+                <Button x:Name="BackButton" Style="{StaticResource IconButton}" Content="&#xE72B;" Margin="-6,0,4,0" ToolTip="Terug naar alle flows" AutomationProperties.Name="Terug naar alle flows" Visibility="Collapsed" />
+                <TextBlock x:Name="HeaderIcon" FontFamily="{StaticResource IconFont}" Text="&#xE9D5;" FontSize="16" Margin="0,1,8,0" Foreground="#9FE7DA" />
+                <TextBlock x:Name="HeaderText" FontSize="16" FontWeight="SemiBold" Text="Flows" VerticalAlignment="Center" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <Button x:Name="AddButton" Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="Nieuwe flow" />
-                <Button x:Name="CollapseButton" Style="{StaticResource IconButton}" Content="&#xE76C;" ToolTip="Flows inklappen" />
+                <Button x:Name="CollapseButton" Style="{StaticResource IconButton}" Content="&#xE76B;" ToolTip="Flows inklappen" />
             </StackPanel>
         </Grid>
 
@@ -56,8 +57,7 @@
             <!-- Editing one flow -->
             <ScrollViewer x:Name="EditorView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="14,0,14,6">
-                    <TextBlock x:Name="EditorTitle" FontSize="14.5" FontWeight="SemiBold" Text="Nieuwe flow" />
-                    <TextBlock Style="{StaticResource FieldLabel}" Text="Naam" />
+                    <TextBlock Style="{StaticResource FieldLabel}" Margin="0,2,0,4" Text="Naam" />
                     <TextBox x:Name="NameBox" />
                     <TextBlock Style="{StaticResource FieldLabel}" Text="Beschrijving (optioneel)" />
                     <TextBox x:Name="DescriptionBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="140" VerticalScrollBarVisibility="Auto" />

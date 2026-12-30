@@ -499,6 +499,40 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
+
+            <!-- ============================================================ Updates -->
+            <TabItem x:Name="UpdatesTab" Header="Updates" Tag="&#xE895;">
+                <ScrollViewer Style="{StaticResource Page}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource PageTitle}" Text="Updates" />
+                        <TextBlock Style="{StaticResource PageIntro}" Text="Kijk of er een nieuwe versie van Vox is en werk vanaf hier bij." />
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock x:Name="VersionText" Style="{StaticResource CardTitle}" />
+                                <TextBlock x:Name="UpdateStatus" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite" />
+                                <Button x:Name="CheckUpdateButton" Content="Controleren op updates" HorizontalAlignment="Left" Margin="0,12,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="UpdateCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="UpdateTitle" Style="{StaticResource CardTitle}" />
+                                <TextBlock x:Name="UpdateDetails" Style="{StaticResource Hint}" />
+                                <Button x:Name="UpdateButton" Style="{StaticResource AccentButton}" HorizontalAlignment="Left" Margin="0,12,0,0">
+                                    <TextBlock x:Name="UpdateButtonText" />
+                                </Button>
+                                <TextBlock x:Name="UpdateHint" Style="{StaticResource Hint}" Margin="0,10,0,0" />
+                                <StackPanel x:Name="UpdateProgressPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                                    <TextBlock x:Name="UpdateProgressText" Style="{StaticResource Hint}" />
+                                    <ProgressBar x:Name="UpdateProgress" Height="6" Foreground="{StaticResource Accent}" Background="{StaticResource CardBorder}" BorderThickness="0" Margin="0,6,0,0" Maximum="100" AutomationProperties.Name="Voortgang van het downloaden" />
+                                    <Button x:Name="UpdateCancelButton" Content="Downloaden annuleren" HorizontalAlignment="Left" Margin="0,10,0,0" />
+                                </StackPanel>
+                                <TextBlock x:Name="UpdateError" Style="{StaticResource Hint}" Foreground="#FF7B7B" Margin="0,10,0,0" Visibility="Collapsed" />
+                                <Border x:Name="UpdateNotes" Margin="0,14,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
         </TabControl>
     </DockPanel>
 </Window>

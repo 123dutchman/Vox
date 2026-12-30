@@ -16,7 +16,7 @@
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button x:Name="NewConversationButton" Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="Nieuw gesprek in dit project" />
-                    <Button x:Name="ClosePanelButton" Style="{StaticResource IconButton}" Content="&#xE76B;" ToolTip="Gesprekken inklappen" />
+                    <Button x:Name="ClosePanelButton" Style="{StaticResource IconButton}" Content="&#xE76C;" ToolTip="Gesprekken inklappen" />
                 </StackPanel>
             </Grid>
             <Grid Grid.Row="1" Margin="0,8,8,6">

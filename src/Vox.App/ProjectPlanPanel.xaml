@@ -24,13 +24,14 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FD;" FontSize="16" Margin="0,1,8,0" Foreground="#9FB4FF" />
-                <TextBlock FontSize="16" FontWeight="SemiBold" Text="Plan" />
+                <Button x:Name="BackButton" Style="{StaticResource IconButton}" Content="&#xE72B;" Margin="-6,0,4,0" ToolTip="Terug naar het plan" AutomationProperties.Name="Terug naar het plan" Visibility="Collapsed" />
+                <TextBlock x:Name="HeaderIcon" FontFamily="{StaticResource IconFont}" Text="&#xE8FD;" FontSize="16" Margin="0,1,8,0" Foreground="#9FB4FF" />
+                <TextBlock x:Name="HeaderText" FontSize="16" FontWeight="SemiBold" Text="Plan" VerticalAlignment="Center" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <Button x:Name="NewPlanButton" Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="Nieuw plan" />
                 <Button x:Name="EarlierButton" Style="{StaticResource IconButton}" Content="&#xE81C;" ToolTip="Alle plannen van dit gesprek" />
-                <Button x:Name="CollapseButton" Style="{StaticResource IconButton}" Content="&#xE76C;" ToolTip="Plan inklappen" />
+                <Button x:Name="CollapseButton" Style="{StaticResource IconButton}" Content="&#xE76B;" ToolTip="Plan inklappen" />
             </StackPanel>
         </Grid>
 
